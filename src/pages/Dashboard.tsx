@@ -377,7 +377,10 @@ function Settings() {
       <label className="block">Home page tagline
         <input className="field mt-1" defaultValue={data?.tagline} key={data?.tagline} onBlur={(e) => save({ tagline: e.target.value })} />
       </label>
-      <label className="block">Home page main photo (next to the welcome card)
+      <label className="block">Home page description (shown over the main photo)
+        <textarea className="field mt-1" rows={4} defaultValue={data?.about_text ?? ''} key={data?.about_text ?? 'about'} onBlur={(e) => save({ about_text: e.target.value.trim() || null })} />
+      </label>
+      <label className="block">Home page background photo
         <input className="field mt-1" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => photo('hero_photo', e.target.files?.[0])} />
       </label>
       <label className="block">Family photo 1

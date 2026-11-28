@@ -27,3 +27,28 @@ h1, h2, h3 { font-family: var(--head); font-weight: 500; line-height: 1.15; }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
 .field { width: 100%; padding: .5rem .7rem; border-radius: var(--rad); border: 1px solid color-mix(in srgb, var(--ink) 30%, transparent); background: var(--card); color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* ---- Header & navigation ---- */
+.site-header { position: relative; z-index: 40; background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
+.brand { font-family: var(--head); font-size: 2.25rem; font-weight: 600; letter-spacing: .01em; color: var(--ink); text-decoration: none; }
+.brand span { color: var(--accent); }
+.nav-group { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; padding: .3rem; border-radius: 999px; background: var(--card); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); box-shadow: 0 2px 10px rgba(0,0,0,.08); }
+.nav-link { display: inline-block; padding: .4rem 1rem; border-radius: 999px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: .9rem; font-weight: 500; text-decoration: none; cursor: pointer; transition: background .2s, transform .2s, box-shadow .2s; }
+.nav-link:hover { background: color-mix(in srgb, var(--a2) 70%, transparent); transform: translateY(-1px); }
+.nav-link-active, .nav-link-active:hover { background: var(--a1); color: #3B2A33; box-shadow: inset 0 0 0 2px var(--accent); }
+.nav-link-outline { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.nav-link-solid { background: var(--a2); color: #3B2A33; box-shadow: inset 0 0 0 1.5px var(--accent); }
+.nav-link-solid:hover { background: var(--a1); }
+
+/* ---- Home intro box ---- */
+.hero-frame { background: #fff; padding: 10px 10px 10px; box-shadow: 0 8px 24px rgba(0,0,0,.22); transform: rotate(2deg); transition: transform .3s; max-width: 380px; margin-inline: auto; }
+.hero-frame:hover { transform: rotate(0); }
+.hero-frame img { display: block; width: 100%; height: auto; max-height: 460px; object-fit: cover; }
+.hero-eyebrow { letter-spacing: .25em; text-transform: uppercase; font-size: .72rem; color: var(--muted); }
+.hero-text { line-height: 1.75; }
+.btn-ghost { display: inline-block; padding: .55rem 1.2rem; border: 2px solid var(--accent); border-radius: var(--rad); color: var(--ink); text-decoration: none; }
+.btn-ghost:hover { background: color-mix(in srgb, var(--a1) 50%, transparent); }
+
+/* Polaroid that shows the full photo (no cropping) */
+.polaroid .ph-natural { aspect-ratio: auto; display: block; }
+.polaroid .ph-natural img { display: block; width: 100%; height: auto; }
