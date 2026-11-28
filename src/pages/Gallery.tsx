@@ -50,9 +50,9 @@ export default function Gallery() {
       {isLoading && <p className="text-center">Loading…</p>}
       {error && <p role="alert" className="text-center">Could not load photos. Check your Supabase keys and try again.</p>}
       {data && shown.length === 0 && <p className="text-center">No photos here yet.</p>}
-      <div className="grid grid-cols-2 items-start justify-items-center gap-x-8 gap-y-10 md:grid-cols-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 justify-items-center gap-6 md:grid-cols-3 lg:grid-cols-4">
         {shown.map((p) => (
-          <Polaroid fullPhoto key={p.id} src={data?.urls[p.storage_path]} caption={p.title ?? ''} date={formatDate(p.taken_on)} />
+          <Polaroid key={p.id} src={data?.urls[p.storage_path]} caption={p.title ?? ''} date={formatDate(p.taken_on)} />
         ))}
       </div>
     </section>
