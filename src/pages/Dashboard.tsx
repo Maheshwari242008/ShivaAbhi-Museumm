@@ -5,6 +5,7 @@ import { THEMES } from '../lib/themes'
 import { CATEGORIES, DEFAULT_CATEGORY, categoryLabel, isKnownCategory } from '../lib/categories'
 import type { Album, FanNote, JourneyEvent, Memory, SiteSettings } from '../types'
 
+
 const TABS = ['Overview', 'Upload', 'Albums', 'Photos', 'Journey', 'Fanbook', 'Settings'] as const
 type Tab = (typeof TABS)[number]
 
