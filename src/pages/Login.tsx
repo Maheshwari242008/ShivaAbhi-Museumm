@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Navigate } from 'react-router-dom'
+import { Link, Navigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { supabase } from '../lib/supabase'
 
@@ -24,7 +24,7 @@ export default function Login() {
       const { error } = await supabase.auth.signInWithPassword({ email, password })
       if (error) setMsg('Wrong email or password.')
     } else {
-      // Sign-up always makes a VIEWER. The database sets the role; nothing sent from here can change it.
+      // Sign-up never picks a role. The database decides: a confirmed email on the creators list is a creator, everyone else a viewer.
       const { data, error } = await supabase.auth.signUp({
         email, password,
         options: { data: { display_name: name.trim() || undefined }, emailRedirectTo: window.location.origin },
@@ -40,7 +40,7 @@ export default function Login() {
   return (
     <form onSubmit={submit} className="paper mx-auto my-12 max-w-sm space-y-3 p-6">
       <span className="tape" />
-      <h1 className="text-3xl">{signup ? 'Create a viewer account' : 'Log in'}</h1>
+      <h1 className="text-3xl">{signup ? 'Create a viewer account' : 'Viewer login'}</h1>
       {signup && <input className="field" placeholder="Your name" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} aria-label="Your name" />}
       <input className="field" type="email" placeholder="Email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="Email" required />
       <input className="field" type="password" placeholder="Password" autoComplete={signup ? 'new-password' : 'current-password'} minLength={signup ? 8 : undefined}
@@ -50,10 +50,10 @@ export default function Login() {
       <p className="text-sm text-muted">
         {signup ? 'Already have an account? ' : 'New here? '}
         <button type="button" className="underline" onClick={() => { setMode(signup ? 'login' : 'signup'); setMsg(null) }}>
-          {signup ? 'Log in' : 'Create a viewer account'}
+          {signup ? 'Viewer login' : 'Create a viewer account'}
         </button>
       </p>
-      <p className="text-xs text-muted">Creator accounts for Shivani and Abhishek are set up by the site owner.</p>
+      <p className="text-sm text-muted">Are you Shivani or Abhishek? <Link to="/creator-login" className="underline">Creator login</Link></p>
     </form>
   )
 }

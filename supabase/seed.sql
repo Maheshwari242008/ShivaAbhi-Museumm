@@ -10,7 +10,5 @@ insert into fanbook_notes (name, city, message, status) values
   ('Aria', 'Mumbai', 'Your stories feel like home to me.', 'approved'),
   ('Karan', 'Pune', 'Thank you for sharing your love with us.', 'approved');
 
--- After you create your login in Authentication > Users, make it a creator
--- (repeat for the second email):
--- insert into creators (user_id, display_name)
---   select id, 'Shivani' from auth.users where email = 'shivani@example.com';
+-- To make Shivani and Abhishek creators, add their emails to creator_emails
+-- (see the bottom of migrations/002_creator_emails.sql).

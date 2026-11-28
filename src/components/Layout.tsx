@@ -23,7 +23,10 @@ export default function Layout() {
               Sign out{displayName ? ` (${displayName})` : ''}
             </button>
           ) : (
-            <NavLink to="/login" className={({ isActive }) => `rounded-full px-3 py-1 ${isActive ? 'bg-a1 text-[#3B2A33]' : ''}`}>Log in</NavLink>
+            <>
+              <NavLink to="/login" className={({ isActive }) => `rounded-full px-3 py-1 ${isActive ? 'bg-a1 text-[#3B2A33]' : ''}`}>Viewer login</NavLink>
+              <NavLink to="/creator-login" className={({ isActive }) => `rounded-full px-3 py-1 ${isActive ? 'bg-a1 text-[#3B2A33]' : ''}`}>Creator login</NavLink>
+            </>
           )}
         </nav>
         <ThemeSwitcher />

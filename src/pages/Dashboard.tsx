@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { supabase } from '../lib/supabase'
+import { signedUrls, supabase } from '../lib/supabase'
 import { THEMES } from '../lib/themes'
-import type { Album, FanNote, SiteSettings } from '../types'
+import type { Album, FanNote, Memory, SiteSettings } from '../types'
 
-const TABS = ['Overview', 'Upload', 'Albums', 'Fanbook', 'Settings'] as const
+const TABS = ['Overview', 'Upload', 'Albums', 'Photos', 'Fanbook', 'Settings'] as const
 type Tab = (typeof TABS)[number]
 
 export default function Dashboard() {
@@ -25,6 +25,7 @@ export default function Dashboard() {
         {tab === 'Overview' && <Overview />}
         {tab === 'Upload' && <Upload />}
         {tab === 'Albums' && <Albums />}
+        {tab === 'Photos' && <Photos />}
         {tab === 'Fanbook' && <FanbookApproval />}
         {tab === 'Settings' && <Settings />}
       </div>
@@ -113,6 +114,8 @@ function Upload() {
   )
 }
 
+const CATEGORIES = [['festival', 'Festival'], ['anniversary', 'Anniversary'], ['family', 'Family celebration'], ['other', 'Other']] as const
+
 function Albums() {
   const { data: albums } = useAlbums()
   const qc = useQueryClient()
@@ -128,17 +131,13 @@ function Albums() {
     setErr(error ? error.message : '')
     if (!error) { setTitle(''); setDescription(''); qc.invalidateQueries() }
   }
-  async function toggle(a: Album) {
-    await supabase.from('albums').update({ is_public: !a.is_public }).eq('id', a.id)
-    qc.invalidateQueries()
-  }
   return (
     <div className="space-y-6">
       <form onSubmit={create} className="space-y-3">
         <input className="field" placeholder="Album title" value={title} onChange={(e) => setTitle(e.target.value)} required aria-label="Album title" />
         <div className="grid gap-3 sm:grid-cols-2">
           <select className="field" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category">
-            <option value="festival">Festival</option><option value="anniversary">Anniversary</option><option value="family">Family celebration</option><option value="other">Other</option>
+            {CATEGORIES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           </select>
           <input className="field" type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date" />
         </div>
@@ -147,15 +146,174 @@ function Albums() {
         {err && <p role="alert">{err}</p>}
       </form>
       <ul>
-        {albums?.map((a) => (
-          <li key={a.id} className="flex items-center justify-between border-t py-2">
-            <span>{a.title} <small className="text-muted">({a.category})</small></span>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={a.is_public} onChange={() => toggle(a)} /> Public</label>
-          </li>
-        ))}
+        {albums?.map((a) => <AlbumRow key={a.id} album={a} />)}
         {albums?.length === 0 && <li className="text-muted">No albums yet. Create your first one above.</li>}
       </ul>
     </div>
+  )
+}
+
+function AlbumRow({ album }: { album: Album }) {
+  const qc = useQueryClient()
+  const [editing, setEditing] = useState(false)
+  const [title, setTitle] = useState(album.title)
+  const [category, setCategory] = useState(album.category)
+  const [date, setDate] = useState(album.event_date ?? '')
+  const [description, setDescription] = useState(album.description ?? '')
+  const [msg, setMsg] = useState('')
+
+  function cancel() {
+    setTitle(album.title); setCategory(album.category); setDate(album.event_date ?? ''); setDescription(album.description ?? '')
+    setMsg(''); setEditing(false)
+  }
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    if (!title.trim()) { setMsg('The title cannot be empty.'); return }
+    const { error } = await supabase.from('albums')
+      .update({ title: title.trim(), category, event_date: date || null, description: description.trim() || null }).eq('id', album.id)
+    if (error) { setMsg(error.message); return }
+    setMsg(''); setEditing(false); qc.invalidateQueries()
+  }
+  async function togglePublic() {
+    const { error } = await supabase.from('albums').update({ is_public: !album.is_public }).eq('id', album.id)
+    if (error) setMsg(error.message)
+    qc.invalidateQueries()
+  }
+  async function remove() {
+    if (!window.confirm(`Delete the album "${album.title}"? Its photos are kept in the Photos tab, but they will no longer belong to an album.`)) return
+    const { error } = await supabase.from('albums').delete().eq('id', album.id)
+    if (error) { setMsg(error.message); return }
+    qc.invalidateQueries()
+  }
+
+  if (editing) return (
+    <li className="border-t py-3">
+      <form onSubmit={save} className="space-y-3">
+        <input className="field" value={title} onChange={(e) => setTitle(e.target.value)} required aria-label="Album title" />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <select className="field" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category">
+            {CATEGORIES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select>
+          <input className="field" type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date" />
+        </div>
+        <textarea className="field" rows={2} placeholder="Description" value={description} onChange={(e) => setDescription(e.target.value)} aria-label="Description" />
+        <div className="flex gap-2">
+          <button className="btn">Save</button>
+          <button type="button" className="btn" onClick={cancel}>Cancel</button>
+        </div>
+        {msg && <p role="alert">{msg}</p>}
+      </form>
+    </li>
+  )
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-2 border-t py-2">
+      <span>
+        {album.title} <small className="text-muted">({album.category}{album.event_date ? `, ${album.event_date}` : ''})</small>
+        {msg && <small role="alert" className="block">{msg}</small>}
+      </span>
+      <span className="flex flex-wrap items-center gap-3 text-sm">
+        <label className="flex items-center gap-2"><input type="checkbox" checked={album.is_public} onChange={togglePublic} /> Public</label>
+        <button className="btn" onClick={() => setEditing(true)}>Edit</button>
+        <button className="btn" onClick={remove}>Delete</button>
+      </span>
+    </li>
+  )
+}
+
+function Photos() {
+  const { data: albums } = useAlbums()
+  const [filter, setFilter] = useState('all') // 'all', 'none' (no album) or an album id
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['dash-photos'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('memories').select('*').order('created_at', { ascending: false }).limit(200)
+      if (error) throw error
+      const rows = data as Memory[]
+      const urls = await signedUrls('memories', rows.filter((r) => r.type === 'photo').map((r) => r.storage_path))
+      return { rows, urls }
+    },
+  })
+  const shown = data?.rows.filter((r) => filter === 'all' || (filter === 'none' ? !r.album_id : r.album_id === filter)) ?? []
+  return (
+    <div className="space-y-4">
+      <select className="field" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Show photos from">
+        <option value="all">All photos</option>
+        <option value="none">Not in an album</option>
+        {albums?.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}
+      </select>
+      {isLoading && <p>Loading…</p>}
+      {error && <p role="alert">Could not load photos.</p>}
+      {data && shown.length === 0 && <p className="text-muted">Nothing here yet. Add files in the Upload tab.</p>}
+      <ul>
+        {shown.map((m) => <PhotoRow key={m.id} m={m} url={data?.urls[m.storage_path]} albums={albums ?? []} />)}
+      </ul>
+    </div>
+  )
+}
+
+function PhotoRow({ m, url, albums }: { m: Memory; url?: string; albums: Album[] }) {
+  const qc = useQueryClient()
+  const [title, setTitle] = useState(m.title ?? '')
+  const [date, setDate] = useState(m.taken_on ?? '')
+  const [albumId, setAlbumId] = useState(m.album_id ?? '')
+  const [isPublic, setIsPublic] = useState(m.is_public)
+  const [msg, setMsg] = useState('')
+  const albumChanged = albumId !== (m.album_id ?? '')
+  const dirty = albumChanged || title !== (m.title ?? '') || date !== (m.taken_on ?? '') || isPublic !== m.is_public
+  const isCover = !!m.album_id && albums.find((a) => a.id === m.album_id)?.cover_path === m.storage_path
+
+  async function save() {
+    const { error } = await supabase.from('memories')
+      .update({ title: title.trim() || null, taken_on: date || null, album_id: albumId || null, is_public: isPublic }).eq('id', m.id)
+    if (error) { setMsg(error.message); return }
+    if (albumChanged) {
+      // A photo that left an album can no longer be that album's cover.
+      let q = supabase.from('albums').update({ cover_path: null }).eq('cover_path', m.storage_path)
+      if (albumId) q = q.neq('id', albumId)
+      await q
+    }
+    setMsg('Saved.'); qc.invalidateQueries()
+  }
+  async function makeCover() {
+    if (!m.album_id) return
+    const { error } = await supabase.from('albums').update({ cover_path: m.storage_path }).eq('id', m.album_id)
+    setMsg(error ? error.message : 'Now the album cover.')
+    qc.invalidateQueries()
+  }
+  async function remove() {
+    if (!window.confirm(`Delete "${m.title || 'this file'}" for good? This cannot be undone.`)) return
+    const del = await supabase.from('memories').delete().eq('id', m.id)
+    if (del.error) { setMsg(del.error.message); return }
+    await supabase.from('albums').update({ cover_path: null }).eq('cover_path', m.storage_path)
+    await supabase.storage.from('memories').remove([m.storage_path])
+    qc.invalidateQueries()
+  }
+
+  return (
+    <li className="flex flex-wrap gap-3 border-t py-3">
+      {m.type === 'photo' && url
+        ? <img src={url} alt={m.title ?? 'Photo'} loading="lazy" className="h-24 w-24 rounded object-cover" />
+        : <div className="grid h-24 w-24 place-items-center rounded bg-a1 text-sm text-[#3B2A33]">{m.type}</div>}
+      <div className="min-w-[14rem] flex-1 space-y-2">
+        <input className="field" placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Title" />
+        <div className="grid gap-2 sm:grid-cols-2">
+          <input className="field" type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date" />
+          <select className="field" value={albumId} onChange={(e) => setAlbumId(e.target.value)} aria-label="Album">
+            <option value="">No album</option>
+            {albums.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}
+          </select>
+        </div>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={isPublic} onChange={(e) => setIsPublic(e.target.checked)} /> Show publicly</label>
+        <div className="flex flex-wrap items-center gap-2">
+          <button className="btn" disabled={!dirty} onClick={save}>Save</button>
+          {isCover
+            ? <span className="text-sm">✓ Album cover</span>
+            : <button className="btn" disabled={m.type !== 'photo' || !m.album_id || albumChanged} onClick={makeCover}>Make album cover</button>}
+          <button className="btn" onClick={remove}>Delete</button>
+        </div>
+        {msg && <p role="status" className="text-sm">{msg}</p>}
+      </div>
+    </li>
   )
 }
 
@@ -202,7 +360,7 @@ function Settings() {
     setMsg(error ? error.message : 'Saved.')
     qc.invalidateQueries({ queryKey: ['settings'] })
   }
-  async function photo(slot: 'family_photo_1' | 'family_photo_2', file?: File) {
+  async function photo(slot: 'hero_photo' | 'family_photo_1' | 'family_photo_2', file?: File) {
     if (!file) return
     const path = `${slot}-${Date.now()}-${file.name.replace(/[^\w.-]/g, '_')}`
     const up = await supabase.storage.from('site').upload(path, file)
@@ -218,6 +376,9 @@ function Settings() {
       </label>
       <label className="block">Home page tagline
         <input className="field mt-1" defaultValue={data?.tagline} key={data?.tagline} onBlur={(e) => save({ tagline: e.target.value })} />
+      </label>
+      <label className="block">Home page main photo (next to the welcome card)
+        <input className="field mt-1" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => photo('hero_photo', e.target.files?.[0])} />
       </label>
       <label className="block">Family photo 1
         <input className="field mt-1" type="file" accept="image/*" onChange={(e) => photo('family_photo_1', e.target.files?.[0])} />
