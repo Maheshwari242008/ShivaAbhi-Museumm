@@ -30,7 +30,7 @@ h1, h2, h3 { font-family: var(--head); font-weight: 500; line-height: 1.15; }
 
 /* ---- Header & navigation ---- */
 .site-header { position: sticky; top: 0; z-index: 40; background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
-.brand { font-family: var(--head); font-size: 1.5rem; font-weight: 600; letter-spacing: .01em; color: var(--ink); text-decoration: none; }
+.brand { font-family: var(--head); font-size: 2.25rem; font-weight: 600; letter-spacing: .01em; color: var(--ink); text-decoration: none; }
 .brand span { color: var(--accent); }
 .nav-group { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; padding: .3rem; border-radius: 999px; background: var(--card); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); box-shadow: 0 2px 10px rgba(0,0,0,.08); }
 .nav-link { display: inline-block; padding: .4rem 1rem; border-radius: 999px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: .9rem; font-weight: 500; text-decoration: none; cursor: pointer; transition: background .2s, transform .2s, box-shadow .2s; }
@@ -52,3 +52,14 @@ h1, h2, h3 { font-family: var(--head); font-weight: 500; line-height: 1.15; }
 /* Polaroid that shows the full photo (no cropping) */
 .polaroid .ph-natural { aspect-ratio: auto; display: block; }
 .polaroid .ph-natural img { display: block; width: 100%; height: auto; }
+
+/* Icons that fill the empty space under shorter gallery photos */
+.gap-cell { display: flex; flex-direction: column; width: 100%; max-width: 300px; }
+.gap-cell .polaroid { z-index: 1; }
+.filler { position: relative; flex: 1; min-height: 0; overflow: hidden; pointer-events: none; }
+.filler span { position: absolute; opacity: .6; animation: bob 5s ease-in-out infinite; }
+@keyframes bob {
+  0%, 100% { transform: translateY(0) rotate(-6deg) scale(1); }
+  50% { transform: translateY(-12px) rotate(8deg) scale(1.12); }
+}
+@media (prefers-reduced-motion: reduce) { .filler span { animation: none; } }
