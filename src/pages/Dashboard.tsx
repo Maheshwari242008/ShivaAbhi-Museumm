@@ -189,6 +189,9 @@ function useAlbums() {
 }
 
 // ---- Upload ----
+interface Picked { key: string; file: File; url?: string }
+const pickKey = (f: File) => `${f.name}-${f.size}-${f.lastModified}`
+
 function Upload() {
   const { data: albums } = useAlbums()
   const qc = useQueryClient()
@@ -196,9 +199,31 @@ function Upload() {
   const [title, setTitle] = useState('')
   const [date, setDate] = useState('')
   const [isPublic, setIsPublic] = useState(false)
-  const [files, setFiles] = useState<File[]>([])
+  const [picked, setPicked] = useState<Picked[]>([])
+  const files = picked.map((p) => p.file)
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
+
+  function addFiles(list: FileList | null) {
+    const have = new Set(picked.map((p) => p.key))
+    const fresh: Picked[] = []
+    for (const file of Array.from(list ?? [])) {
+      const key = pickKey(file)
+      if (have.has(key)) continue
+      have.add(key)
+      fresh.push({ key, file, url: file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined })
+    }
+    if (fresh.length) setPicked((prev) => [...prev, ...fresh])
+  }
+  function removeFile(key: string) {
+    const gone = picked.find((p) => p.key === key)
+    if (gone?.url) URL.revokeObjectURL(gone.url)
+    setPicked((prev) => prev.filter((p) => p.key !== key))
+  }
+  function clearAll() {
+    picked.forEach((p) => { if (p.url) URL.revokeObjectURL(p.url) })
+    setPicked([])
+  }
 
   async function run(): Promise<string> {
     const n = files.length
@@ -213,7 +238,7 @@ function Upload() {
       if (ins.error) return `Saved file but not its details: ${ins.error.message}`
       if (albumId && type === 'photo') await supabase.from('albums').update({ cover_path: path }).eq('id', albumId).is('cover_path', null)
     }
-    setFiles([]); setTitle('')
+    clearAll(); setTitle('')
     return `Uploaded ${n} file(s).`
   }
   async function submit(e: FormEvent) {
@@ -227,16 +252,29 @@ function Upload() {
   return (
     <form onSubmit={submit} className="stack">
       <label className="drop">
-        <input className="sr-only" type="file" multiple accept="image/*,video/*,audio/*" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} aria-label="Files" />
+        <input className="sr-only" type="file" multiple accept="image/*,video/*,audio/*" onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} aria-label="Files" />
         <Icon name="upload" />
-        <strong>{files.length ? `${files.length} file${files.length > 1 ? 's' : ''} ready to upload` : 'Choose photos, videos or audio'}</strong>
+        <strong>{files.length ? 'Add more files' : 'Choose photos, videos or audio'}</strong>
         <small>Click here to browse. You can pick many files at once.</small>
       </label>
-      {files.length > 0 && (
-        <ul className="file-list">
-          {files.slice(0, 8).map((f) => <li key={f.name + f.size}>{f.name}</li>)}
-          {files.length > 8 && <li>+{files.length - 8} more</li>}
-        </ul>
+      {picked.length > 0 && (
+        <div className="stack-sm">
+          <div className="pick-head">
+            <span>{picked.length} file{picked.length > 1 ? 's' : ''} ready to upload. Chose one by mistake? Remove it with the ✕.</span>
+            <button type="button" className="btn btn-sm btn-quiet" disabled={busy} onClick={clearAll}>Clear all</button>
+          </div>
+          <ul className="pick-grid">
+            {picked.map((p) => (
+              <li key={p.key} className="pick">
+                {p.url
+                  ? <img src={p.url} alt="" />
+                  : <span className="pick-type">{p.file.type.startsWith('video') ? 'Video' : p.file.type.startsWith('audio') ? 'Audio' : 'File'}</span>}
+                <button type="button" className="pick-x" disabled={busy} aria-label={`Remove ${p.file.name}`} onClick={() => removeFile(p.key)}>✕</button>
+                <small title={p.file.name}>{p.file.name}</small>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       <div className="form-grid">
         <label className="lbl">Album
@@ -555,6 +593,7 @@ function JourneyAdmin() {
         <label className="lbl">Small photo (optional)
           <input key={fileKey} className="field" type="file" accept={IMG_TYPES} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
         </label>
+        {file && <div className="row-actions"><button type="button" className="btn btn-sm btn-quiet" onClick={() => { setFile(null); setFileKey((k) => k + 1) }}>✕ Clear chosen photo</button></div>}
         <Switch checked={isPublic} onChange={setIsPublic} label="Show publicly" />
         <div className="row-actions"><button className="btn">Add milestone</button></div>
         {msg && <p role="status" className="msg">{msg}</p>}
@@ -619,6 +658,7 @@ function JourneyRow({ ev }: { ev: JourneyEvent }) {
         <label className="lbl">{ev.image_path && !removeImg ? 'Replace photo' : 'Add photo'}
           <input key={fileKey} className="field" type="file" accept={IMG_TYPES} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
         </label>
+        {file && <div className="row-actions"><button type="button" className="btn btn-sm btn-quiet" onClick={() => { setFile(null); setFileKey((k) => k + 1) }}>✕ Clear chosen photo</button></div>}
         <div className="row-actions">
           {ev.image_path && <Switch checked={removeImg} onChange={setRemoveImg} label="Remove photo" />}
           <Switch checked={isPublic} onChange={setIsPublic} label="Show publicly" />
