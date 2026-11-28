@@ -1,11 +1,11 @@
 import { useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { signedUrls, supabase } from '../lib/supabase'
+import { signedUrls, sitePhoto, supabase } from '../lib/supabase'
 import { THEMES } from '../lib/themes'
 import { CATEGORIES, DEFAULT_CATEGORY, categoryLabel, isKnownCategory } from '../lib/categories'
-import type { Album, FanNote, Memory, SiteSettings } from '../types'
+import type { Album, FanNote, JourneyEvent, Memory, SiteSettings } from '../types'
 
-const TABS = ['Overview', 'Upload', 'Albums', 'Photos', 'Fanbook', 'Settings'] as const
+const TABS = ['Overview', 'Upload', 'Albums', 'Photos', 'Journey', 'Fanbook', 'Settings'] as const
 type Tab = (typeof TABS)[number]
 
 export default function Dashboard() {
@@ -23,10 +23,11 @@ export default function Dashboard() {
         ))}
       </div>
       <div className="paper p-5">
-        {tab === 'Overview' && <Overview />}
+        {tab === 'Overview' && <Overview go={setTab} />}
         {tab === 'Upload' && <Upload />}
         {tab === 'Albums' && <Albums />}
         {tab === 'Photos' && <Photos />}
+        {tab === 'Journey' && <JourneyAdmin />}
         {tab === 'Fanbook' && <FanbookApproval />}
         {tab === 'Settings' && <Settings />}
       </div>
@@ -40,21 +41,63 @@ async function count(table: string, filter?: [string, string]) {
   return (await q).count ?? 0
 }
 
-function Overview() {
+function Overview({ go }: { go: (t: Tab) => void }) {
   const { data } = useQuery({
     queryKey: ['counts'],
     queryFn: async () => ({
-      memories: await count('memories'), albums: await count('albums'), pending: await count('fanbook_notes', ['status', 'pending']),
+      photos: await count('memories'), albums: await count('albums'), journey: await count('journey_events'), pending: await count('fanbook_notes', ['status', 'pending']),
     }),
   })
-  const items = [['Memories', data?.memories], ['Albums', data?.albums], ['Pending fan notes', data?.pending]] as const
+  const { data: recent } = useQuery({
+    queryKey: ['recent-photos'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('memories').select('*').eq('type', 'photo').order('created_at', { ascending: false }).limit(6)
+      if (error) throw error
+      const rows = data as Memory[]
+      return { rows, urls: await signedUrls('memories', rows.map((r) => r.storage_path)) }
+    },
+  })
+  const stats: [string, number | undefined, Tab, string][] = [
+    ['Photos & files', data?.photos, 'Photos', 'var(--a1)'], ['Albums', data?.albums, 'Albums', 'var(--a2)'],
+    ['Journey milestones', data?.journey, 'Journey', 'var(--a1)'], ['Pending fan notes', data?.pending, 'Fanbook', 'var(--a2)'],
+  ]
+  const actions: [string, Tab][] = [['Upload photos', 'Upload'], ['New album', 'Albums'], ['Add milestone', 'Journey'], ['Edit home page', 'Settings']]
   return (
-    <div className="grid gap-3 sm:grid-cols-3">
-      {items.map(([label, n], i) => (
-        <div key={label} className="rounded p-4 text-[#3B2A33]" style={{ background: i === 1 ? 'var(--a2)' : 'var(--a1)' }}>
-          <b className="block font-head text-3xl">{n ?? '…'}</b>{label}
+    <div className="space-y-8">
+      <div>
+        <h2 className="text-2xl">Welcome back ♥</h2>
+        <p className="text-muted">Here is a quick look at your museum.</p>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {stats.map(([label, n, target, bg]) => (
+          <button key={label} onClick={() => go(target)} className="rounded p-4 text-left text-[#3B2A33] transition hover:-translate-y-0.5 hover:shadow-md" style={{ background: bg }}>
+            <b className="block font-head text-4xl">{n ?? '…'}</b>{label}
+          </button>
+        ))}
+      </div>
+      {!!data?.pending && (
+        <p className="rounded border border-dashed border-accent p-3">
+          You have {data.pending} fan note(s) waiting. <button className="underline" onClick={() => go('Fanbook')}>Review them</button>
+        </p>
+      )}
+      <div>
+        <h3 className="mb-3 text-xl">Quick actions</h3>
+        <div className="flex flex-wrap gap-2">
+          {actions.map(([label, target]) => <button key={label} className="btn" onClick={() => go(target)}>{label}</button>)}
         </div>
-      ))}
+      </div>
+      <div>
+        <h3 className="mb-3 text-xl">Recent uploads</h3>
+        {recent?.rows.length === 0 && <p className="text-muted">No photos yet. Add some in the Upload tab.</p>}
+        <div className="grid grid-cols-3 gap-3 sm:grid-cols-6">
+          {recent?.rows.map((m) => (
+            <figure key={m.id} className="m-0 text-center text-xs">
+              <img src={recent.urls[m.storage_path]} alt={m.title ?? 'Photo'} loading="lazy" className="aspect-square w-full rounded object-cover" />
+              <figcaption className="mt-1 truncate">{m.title}</figcaption>
+            </figure>
+          ))}
+        </div>
+      </div>
     </div>
   )
 }
@@ -78,6 +121,7 @@ function Upload() {
   const [date, setDate] = useState('')
   const [isPublic, setIsPublic] = useState(false)
   const [files, setFiles] = useState<File[]>([])
+  const [fileKey, setFileKey] = useState(0) // changing this key empties the file box
   const [status, setStatus] = useState('')
 
   async function submit(e: FormEvent) {
@@ -96,7 +140,7 @@ function Upload() {
       if (albumId && type === 'photo') await supabase.from('albums').update({ cover_path: path }).eq('id', albumId).is('cover_path', null)
     }
     setStatus(`Uploaded ${files.length} file(s).`)
-    setFiles([]); setTitle('')
+    setFiles([]); setTitle(''); setDate(''); setFileKey((k) => k + 1)
     qc.invalidateQueries()
   }
   return (
@@ -107,7 +151,8 @@ function Upload() {
       </select>
       <input className="field" placeholder="Title (optional)" value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Title" />
       <input className="field" type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date" />
-      <input className="field" type="file" multiple accept="image/*,video/*,audio/*" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} aria-label="Files" />
+      <input key={fileKey} className="field" type="file" multiple accept="image/*,video/*,audio/*" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} aria-label="Files" />
+      {files.length > 0 && <p className="text-sm text-muted">{files.length} file(s) ready: {files.map((f) => f.name).join(', ')}</p>}
       <label className="flex items-center gap-2"><input type="checkbox" checked={isPublic} onChange={(e) => setIsPublic(e.target.checked)} /> Show publicly</label>
       <button className="btn">Upload</button>
       {status && <p role="status">{status}</p>}
@@ -322,6 +367,135 @@ function PhotoRow({ m, url, albums }: { m: Memory; url?: string; albums: Album[]
   )
 }
 
+// ---- Journey (timeline milestones) ----
+const IMG_TYPES = 'image/jpeg,image/png,image/webp'
+
+async function uploadSiteImage(file: File, prefix: string): Promise<{ path?: string; error?: string }> {
+  const path = `${prefix}-${Date.now()}-${file.name.replace(/[^\w.-]/g, '_')}`
+  const up = await supabase.storage.from('site').upload(path, file)
+  return up.error ? { error: up.error.message } : { path }
+}
+
+function JourneyAdmin() {
+  const qc = useQueryClient()
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['dash-journey'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('journey_events').select('*').order('event_date')
+      if (error) throw error
+      return data as JourneyEvent[]
+    },
+  })
+  const [date, setDate] = useState('')
+  const [title, setTitle] = useState('')
+  const [story, setStory] = useState('')
+  const [isPublic, setIsPublic] = useState(true)
+  const [file, setFile] = useState<File | null>(null)
+  const [fileKey, setFileKey] = useState(0)
+  const [msg, setMsg] = useState('')
+
+  async function add(e: FormEvent) {
+    e.preventDefault()
+    if (!date || !title.trim()) { setMsg('Please add a date and a title.'); return }
+    let image_path: string | null = null
+    if (file) {
+      const up = await uploadSiteImage(file, 'journey')
+      if (up.error) { setMsg(`Image upload failed: ${up.error}`); return }
+      image_path = up.path ?? null
+    }
+    const { error } = await supabase.from('journey_events')
+      .insert({ event_date: date, title: title.trim(), story: story.trim() || null, image_path, is_public: isPublic })
+    if (error) { setMsg(error.message); return }
+    setMsg('Milestone added.'); setDate(''); setTitle(''); setStory(''); setFile(null); setFileKey((k) => k + 1)
+    qc.invalidateQueries()
+  }
+  return (
+    <div className="space-y-6">
+      <form onSubmit={add} className="space-y-3">
+        <h2 className="text-xl">Add a milestone</h2>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <input className="field" type="date" value={date} onChange={(e) => setDate(e.target.value)} required aria-label="Date" />
+          <input className="field" placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} required aria-label="Title" />
+        </div>
+        <textarea className="field" rows={3} placeholder="Story (optional)" value={story} onChange={(e) => setStory(e.target.value)} aria-label="Story" />
+        <label className="block text-sm">Small photo (optional)
+          <input key={fileKey} className="field mt-1" type="file" accept={IMG_TYPES} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+        </label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={isPublic} onChange={(e) => setIsPublic(e.target.checked)} /> Show publicly</label>
+        <button className="btn">Add milestone</button>
+        {msg && <p role="status">{msg}</p>}
+      </form>
+      {isLoading && <p>Loading…</p>}
+      {error && <p role="alert">Could not load the journey.</p>}
+      {data?.length === 0 && <p className="text-muted">No milestones yet. Add your first one above.</p>}
+      <ul>{data?.map((ev) => <JourneyRow key={ev.id} ev={ev} />)}</ul>
+    </div>
+  )
+}
+
+function JourneyRow({ ev }: { ev: JourneyEvent }) {
+  const qc = useQueryClient()
+  const [title, setTitle] = useState(ev.title)
+  const [date, setDate] = useState(ev.event_date)
+  const [story, setStory] = useState(ev.story ?? '')
+  const [isPublic, setIsPublic] = useState(ev.is_public)
+  const [file, setFile] = useState<File | null>(null)
+  const [fileKey, setFileKey] = useState(0)
+  const [removeImg, setRemoveImg] = useState(false)
+  const [msg, setMsg] = useState('')
+  const dirty = title !== ev.title || date !== ev.event_date || story !== (ev.story ?? '') || isPublic !== ev.is_public || !!file || removeImg
+  const current = removeImg ? undefined : sitePhoto(ev.image_path)
+
+  async function save() {
+    if (!title.trim() || !date) { setMsg('Date and title are required.'); return }
+    let image_path = ev.image_path
+    if (file) {
+      const up = await uploadSiteImage(file, 'journey')
+      if (up.error) { setMsg(`Image upload failed: ${up.error}`); return }
+      image_path = up.path ?? null
+    } else if (removeImg) image_path = null
+    const { error } = await supabase.from('journey_events')
+      .update({ title: title.trim(), event_date: date, story: story.trim() || null, image_path, is_public: isPublic }).eq('id', ev.id)
+    if (error) { setMsg(error.message); return }
+    if (ev.image_path && image_path !== ev.image_path) await supabase.storage.from('site').remove([ev.image_path])
+    setFile(null); setRemoveImg(false); setFileKey((k) => k + 1)
+    setMsg('Saved.'); qc.invalidateQueries()
+  }
+  async function remove() {
+    if (!window.confirm(`Delete the milestone "${ev.title}"? This cannot be undone.`)) return
+    const { error } = await supabase.from('journey_events').delete().eq('id', ev.id)
+    if (error) { setMsg(error.message); return }
+    if (ev.image_path) await supabase.storage.from('site').remove([ev.image_path])
+    qc.invalidateQueries()
+  }
+  return (
+    <li className="flex flex-wrap gap-3 border-t py-3">
+      {current
+        ? <img src={current} alt="" className="h-20 w-20 rounded object-cover" />
+        : <div className="grid h-20 w-20 place-items-center rounded bg-a1 text-xs text-[#3B2A33]">No photo</div>}
+      <div className="min-w-[14rem] flex-1 space-y-2">
+        <div className="grid gap-2 sm:grid-cols-2">
+          <input className="field" type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date" />
+          <input className="field" value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Title" />
+        </div>
+        <textarea className="field" rows={2} placeholder="Story" value={story} onChange={(e) => setStory(e.target.value)} aria-label="Story" />
+        <label className="block text-sm">{ev.image_path && !removeImg ? 'Replace photo' : 'Add photo'}
+          <input key={fileKey} className="field mt-1" type="file" accept={IMG_TYPES} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+        </label>
+        {ev.image_path && (
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={removeImg} onChange={(e) => setRemoveImg(e.target.checked)} /> Remove photo</label>
+        )}
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={isPublic} onChange={(e) => setIsPublic(e.target.checked)} /> Show publicly</label>
+        <div className="flex flex-wrap gap-2">
+          <button className="btn" disabled={!dirty} onClick={save}>Save</button>
+          <button className="btn" onClick={remove}>Delete</button>
+        </div>
+        {msg && <p role="status" className="text-sm">{msg}</p>}
+      </div>
+    </li>
+  )
+}
+
 function FanbookApproval() {
   const qc = useQueryClient()
   const { data } = useQuery({
@@ -353,6 +527,31 @@ function FanbookApproval() {
   )
 }
 
+type PhotoSlotKey = 'hero_photo' | 'family_photo_1' | 'family_photo_2'
+
+/** A photo upload with a preview of the current picture and a clear status line. */
+function PhotoSlot({ label, current, onUpload }: { label: string; current?: string; onUpload: (file: File) => Promise<string | null> }) {
+  const [status, setStatus] = useState('')
+  async function pick(file?: File) {
+    if (!file) return
+    setStatus(`Uploading ${file.name}…`)
+    const err = await onUpload(file)
+    setStatus(err ? `Failed: ${err}` : `Uploaded ✓ ${file.name}`)
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-4 border-t pt-4">
+      {current
+        ? <img src={current} alt="" className="h-20 w-20 rounded object-cover" />
+        : <div className="grid h-20 w-20 place-items-center rounded bg-a1 text-xs text-[#3B2A33]">No photo</div>}
+      <div className="min-w-[14rem] flex-1">
+        <b className="block">{label}</b>
+        <input className="field mt-1" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => pick(e.target.files?.[0])} />
+        {status && <p role="status" className="mt-1 text-sm">{status}</p>}
+      </div>
+    </div>
+  )
+}
+
 function Settings() {
   const qc = useQueryClient()
   const { data } = useQuery({
@@ -360,17 +559,22 @@ function Settings() {
     queryFn: async () => (await supabase.from('site_settings').select('*').eq('id', 1).single()).data as SiteSettings,
   })
   const [msg, setMsg] = useState('')
-  async function save(patch: Partial<SiteSettings>) {
-    const { error } = await supabase.from('site_settings').update(patch).eq('id', 1)
-    setMsg(error ? error.message : 'Saved.')
+  /** Returns an error message, or null when saved. */
+  async function save(patch: Partial<SiteSettings>): Promise<string | null> {
+    const { data: rows, error } = await supabase.from('site_settings').update(patch).eq('id', 1).select('id')
+    let err: string | null = error?.message ?? null
+    if (!err && !rows?.length) err = 'Nothing was saved. Are you signed in as the creator?'
+    if (err && /hero_photo|about_text|column/i.test(err)) err += ' (Run 004_home_hero_and_categories.sql in the Supabase SQL Editor first.)'
+    setMsg(err ?? 'Saved.')
     qc.invalidateQueries({ queryKey: ['settings'] })
+    return err
   }
-  async function photo(slot: 'hero_photo' | 'family_photo_1' | 'family_photo_2', file?: File) {
-    if (!file) return
-    const path = `${slot}-${Date.now()}-${file.name.replace(/[^\w.-]/g, '_')}`
-    const up = await supabase.storage.from('site').upload(path, file)
-    if (up.error) { setMsg(up.error.message); return }
-    save({ [slot]: path })
+  function photoUploader(slot: PhotoSlotKey) {
+    return async (file: File) => {
+      const up = await uploadSiteImage(file, slot)
+      if (up.error) return up.error
+      return save({ [slot]: up.path })
+    }
   }
   return (
     <div className="space-y-4">
@@ -382,18 +586,12 @@ function Settings() {
       <label className="block">Home page tagline
         <input className="field mt-1" defaultValue={data?.tagline} key={data?.tagline} onBlur={(e) => save({ tagline: e.target.value })} />
       </label>
-      <label className="block">Home page description (shown over the main photo)
+      <label className="block">Home page description
         <textarea className="field mt-1" rows={4} defaultValue={data?.about_text ?? ''} key={data?.about_text ?? 'about'} onBlur={(e) => save({ about_text: e.target.value.trim() || null })} />
       </label>
-      <label className="block">Home page background photo
-        <input className="field mt-1" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => photo('hero_photo', e.target.files?.[0])} />
-      </label>
-      <label className="block">Family photo 1
-        <input className="field mt-1" type="file" accept="image/*" onChange={(e) => photo('family_photo_1', e.target.files?.[0])} />
-      </label>
-      <label className="block">Family photo 2
-        <input className="field mt-1" type="file" accept="image/*" onChange={(e) => photo('family_photo_2', e.target.files?.[0])} />
-      </label>
+      <PhotoSlot label="Home page photo (next to the description)" current={sitePhoto(data?.hero_photo ?? null)} onUpload={photoUploader('hero_photo')} />
+      <PhotoSlot label="Family photo 1" current={sitePhoto(data?.family_photo_1 ?? null)} onUpload={photoUploader('family_photo_1')} />
+      <PhotoSlot label="Family photo 2" current={sitePhoto(data?.family_photo_2 ?? null)} onUpload={photoUploader('family_photo_2')} />
       {msg && <p role="status">{msg}</p>}
     </div>
   )
