@@ -51,8 +51,8 @@ export default function Home() {
       <section className="band px-[5vw] py-14">
         <h2 className="mb-8 text-center text-4xl">Meet the Family</h2>
         <div className="flex flex-wrap justify-center gap-10">
-          <Polaroid fullPhoto className="max-w-[400px]" src={sitePhoto(data?.family_photo_1 ?? null)} caption="The Heart of Shivabhi" />
-          <Polaroid fullPhoto className="max-w-[400px]" src={sitePhoto(data?.family_photo_2 ?? null)} caption="Our Journey & Milestones" />
+          <Polaroid fullPhoto className="max-w-[400px]" src={sitePhoto(data?.family_photo_1 ?? null)} caption="Shirole Family.." />
+          <Polaroid fullPhoto className="max-w-[400px]" src={sitePhoto(data?.family_photo_2 ?? null)} caption="Waghmale Family.." />
         </div>
       </section>
     </>
