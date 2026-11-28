@@ -23,7 +23,7 @@ export default function Dashboard() {
         ))}
       </div>
       <div className="paper p-5">
-        {tab === 'Overview' && <Overview go={setTab} />}
+        {tab === 'Overview' && <Overview />}
         {tab === 'Upload' && <Upload />}
         {tab === 'Albums' && <Albums />}
         {tab === 'Photos' && <Photos />}
@@ -41,63 +41,21 @@ async function count(table: string, filter?: [string, string]) {
   return (await q).count ?? 0
 }
 
-function Overview({ go }: { go: (t: Tab) => void }) {
+function Overview() {
   const { data } = useQuery({
     queryKey: ['counts'],
     queryFn: async () => ({
-      photos: await count('memories'), albums: await count('albums'), journey: await count('journey_events'), pending: await count('fanbook_notes', ['status', 'pending']),
+      memories: await count('memories'), albums: await count('albums'), pending: await count('fanbook_notes', ['status', 'pending']),
     }),
   })
-  const { data: recent } = useQuery({
-    queryKey: ['recent-photos'],
-    queryFn: async () => {
-      const { data, error } = await supabase.from('memories').select('*').eq('type', 'photo').order('created_at', { ascending: false }).limit(6)
-      if (error) throw error
-      const rows = data as Memory[]
-      return { rows, urls: await signedUrls('memories', rows.map((r) => r.storage_path)) }
-    },
-  })
-  const stats: [string, number | undefined, Tab, string][] = [
-    ['Photos & files', data?.photos, 'Photos', 'var(--a1)'], ['Albums', data?.albums, 'Albums', 'var(--a2)'],
-    ['Journey milestones', data?.journey, 'Journey', 'var(--a1)'], ['Pending fan notes', data?.pending, 'Fanbook', 'var(--a2)'],
-  ]
-  const actions: [string, Tab][] = [['Upload photos', 'Upload'], ['New album', 'Albums'], ['Add milestone', 'Journey'], ['Edit home page', 'Settings']]
+  const items = [['Memories', data?.memories], ['Albums', data?.albums], ['Pending fan notes', data?.pending]] as const
   return (
-    <div className="space-y-8">
-      <div>
-        <h2 className="text-2xl">Welcome back ♥</h2>
-        <p className="text-muted">Here is a quick look at your museum.</p>
-      </div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {stats.map(([label, n, target, bg]) => (
-          <button key={label} onClick={() => go(target)} className="rounded p-4 text-left text-[#3B2A33] transition hover:-translate-y-0.5 hover:shadow-md" style={{ background: bg }}>
-            <b className="block font-head text-4xl">{n ?? '…'}</b>{label}
-          </button>
-        ))}
-      </div>
-      {!!data?.pending && (
-        <p className="rounded border border-dashed border-accent p-3">
-          You have {data.pending} fan note(s) waiting. <button className="underline" onClick={() => go('Fanbook')}>Review them</button>
-        </p>
-      )}
-      <div>
-        <h3 className="mb-3 text-xl">Quick actions</h3>
-        <div className="flex flex-wrap gap-2">
-          {actions.map(([label, target]) => <button key={label} className="btn" onClick={() => go(target)}>{label}</button>)}
+    <div className="grid gap-3 sm:grid-cols-3">
+      {items.map(([label, n], i) => (
+        <div key={label} className="rounded p-4 text-[#3B2A33]" style={{ background: i === 1 ? 'var(--a2)' : 'var(--a1)' }}>
+          <b className="block font-head text-3xl">{n ?? '…'}</b>{label}
         </div>
-      </div>
-      <div>
-        <h3 className="mb-3 text-xl">Recent uploads</h3>
-        {recent?.rows.length === 0 && <p className="text-muted">No photos yet. Add some in the Upload tab.</p>}
-        <div className="grid grid-cols-3 gap-3 sm:grid-cols-6">
-          {recent?.rows.map((m) => (
-            <figure key={m.id} className="m-0 text-center text-xs">
-              <img src={recent.urls[m.storage_path]} alt={m.title ?? 'Photo'} loading="lazy" className="aspect-square w-full rounded object-cover" />
-              <figcaption className="mt-1 truncate">{m.title}</figcaption>
-            </figure>
-          ))}
-        </div>
-      </div>
+      ))}
     </div>
   )
 }
@@ -121,7 +79,6 @@ function Upload() {
   const [date, setDate] = useState('')
   const [isPublic, setIsPublic] = useState(false)
   const [files, setFiles] = useState<File[]>([])
-  const [fileKey, setFileKey] = useState(0) // changing this key empties the file box
   const [status, setStatus] = useState('')
 
   async function submit(e: FormEvent) {
@@ -140,7 +97,7 @@ function Upload() {
       if (albumId && type === 'photo') await supabase.from('albums').update({ cover_path: path }).eq('id', albumId).is('cover_path', null)
     }
     setStatus(`Uploaded ${files.length} file(s).`)
-    setFiles([]); setTitle(''); setDate(''); setFileKey((k) => k + 1)
+    setFiles([]); setTitle('')
     qc.invalidateQueries()
   }
   return (
@@ -151,8 +108,7 @@ function Upload() {
       </select>
       <input className="field" placeholder="Title (optional)" value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Title" />
       <input className="field" type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date" />
-      <input key={fileKey} className="field" type="file" multiple accept="image/*,video/*,audio/*" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} aria-label="Files" />
-      {files.length > 0 && <p className="text-sm text-muted">{files.length} file(s) ready: {files.map((f) => f.name).join(', ')}</p>}
+      <input className="field" type="file" multiple accept="image/*,video/*,audio/*" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} aria-label="Files" />
       <label className="flex items-center gap-2"><input type="checkbox" checked={isPublic} onChange={(e) => setIsPublic(e.target.checked)} /> Show publicly</label>
       <button className="btn">Upload</button>
       {status && <p role="status">{status}</p>}
@@ -527,31 +483,6 @@ function FanbookApproval() {
   )
 }
 
-type PhotoSlotKey = 'hero_photo' | 'family_photo_1' | 'family_photo_2'
-
-/** A photo upload with a preview of the current picture and a clear status line. */
-function PhotoSlot({ label, current, onUpload }: { label: string; current?: string; onUpload: (file: File) => Promise<string | null> }) {
-  const [status, setStatus] = useState('')
-  async function pick(file?: File) {
-    if (!file) return
-    setStatus(`Uploading ${file.name}…`)
-    const err = await onUpload(file)
-    setStatus(err ? `Failed: ${err}` : `Uploaded ✓ ${file.name}`)
-  }
-  return (
-    <div className="flex flex-wrap items-center gap-4 border-t pt-4">
-      {current
-        ? <img src={current} alt="" className="h-20 w-20 rounded object-cover" />
-        : <div className="grid h-20 w-20 place-items-center rounded bg-a1 text-xs text-[#3B2A33]">No photo</div>}
-      <div className="min-w-[14rem] flex-1">
-        <b className="block">{label}</b>
-        <input className="field mt-1" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => pick(e.target.files?.[0])} />
-        {status && <p role="status" className="mt-1 text-sm">{status}</p>}
-      </div>
-    </div>
-  )
-}
-
 function Settings() {
   const qc = useQueryClient()
   const { data } = useQuery({
@@ -559,22 +490,17 @@ function Settings() {
     queryFn: async () => (await supabase.from('site_settings').select('*').eq('id', 1).single()).data as SiteSettings,
   })
   const [msg, setMsg] = useState('')
-  /** Returns an error message, or null when saved. */
-  async function save(patch: Partial<SiteSettings>): Promise<string | null> {
-    const { data: rows, error } = await supabase.from('site_settings').update(patch).eq('id', 1).select('id')
-    let err: string | null = error?.message ?? null
-    if (!err && !rows?.length) err = 'Nothing was saved. Are you signed in as the creator?'
-    if (err && /hero_photo|about_text|column/i.test(err)) err += ' (Run 004_home_hero_and_categories.sql in the Supabase SQL Editor first.)'
-    setMsg(err ?? 'Saved.')
+  async function save(patch: Partial<SiteSettings>) {
+    const { error } = await supabase.from('site_settings').update(patch).eq('id', 1)
+    setMsg(error ? error.message : 'Saved.')
     qc.invalidateQueries({ queryKey: ['settings'] })
-    return err
   }
-  function photoUploader(slot: PhotoSlotKey) {
-    return async (file: File) => {
-      const up = await uploadSiteImage(file, slot)
-      if (up.error) return up.error
-      return save({ [slot]: up.path })
-    }
+  async function photo(slot: 'hero_photo' | 'family_photo_1' | 'family_photo_2', file?: File) {
+    if (!file) return
+    const path = `${slot}-${Date.now()}-${file.name.replace(/[^\w.-]/g, '_')}`
+    const up = await supabase.storage.from('site').upload(path, file)
+    if (up.error) { setMsg(up.error.message); return }
+    save({ [slot]: path })
   }
   return (
     <div className="space-y-4">
@@ -586,12 +512,18 @@ function Settings() {
       <label className="block">Home page tagline
         <input className="field mt-1" defaultValue={data?.tagline} key={data?.tagline} onBlur={(e) => save({ tagline: e.target.value })} />
       </label>
-      <label className="block">Home page description
+      <label className="block">Home page description (shown over the main photo)
         <textarea className="field mt-1" rows={4} defaultValue={data?.about_text ?? ''} key={data?.about_text ?? 'about'} onBlur={(e) => save({ about_text: e.target.value.trim() || null })} />
       </label>
-      <PhotoSlot label="Home page photo (next to the description)" current={sitePhoto(data?.hero_photo ?? null)} onUpload={photoUploader('hero_photo')} />
-      <PhotoSlot label="Family photo 1" current={sitePhoto(data?.family_photo_1 ?? null)} onUpload={photoUploader('family_photo_1')} />
-      <PhotoSlot label="Family photo 2" current={sitePhoto(data?.family_photo_2 ?? null)} onUpload={photoUploader('family_photo_2')} />
+      <label className="block">Home page background photo
+        <input className="field mt-1" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => photo('hero_photo', e.target.files?.[0])} />
+      </label>
+      <label className="block">Family photo 1
+        <input className="field mt-1" type="file" accept="image/*" onChange={(e) => photo('family_photo_1', e.target.files?.[0])} />
+      </label>
+      <label className="block">Family photo 2
+        <input className="field mt-1" type="file" accept="image/*" onChange={(e) => photo('family_photo_2', e.target.files?.[0])} />
+      </label>
       {msg && <p role="status">{msg}</p>}
     </div>
   )
