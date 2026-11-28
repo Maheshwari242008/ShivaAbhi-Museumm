@@ -114,7 +114,7 @@ function Upload() {
   )
 }
 
-const CATEGORIES = [['festival', 'Festival'], ['anniversary', 'Anniversary'], ['family', 'Family celebration'], ['other', 'Other']] as const
+const CATEGORIES = [['festival', 'Festival'], ['anniversary', 'Anniversary'], ['shivabhi-wedding', 'Shivabhi-wedding'], ['vacation', 'Vacation'], ['other', 'Other']] as const
 
 function Albums() {
   const { data: albums } = useAlbums()

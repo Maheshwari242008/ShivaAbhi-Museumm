@@ -2,23 +2,38 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import Polaroid from '../components/Polaroid'
 import { signedUrls, supabase } from '../lib/supabase'
-import type { Album } from '../types'
+import type { Album, Memory } from '../types'
 
-const CATS = [['all', 'All'], ['festival', 'Festivals'], ['anniversary', 'Anniversaries'], ['family', 'Family'], ['other', 'Other']]
+const CATS = [['all', 'All'], ['festival', 'Festivals'], ['anniversary', 'Anniversaries'], ['shivabhi-wedding', 'Shivabhi-Wedding'],['vacation', 'Vacation'], ['other', 'Other']]
+
+// "2024-02-14" -> "14 Feb 2024" (parsed by hand so time zones can't shift the day)
+function formatDate(d: string | null) {
+  if (!d) return null
+  const [y, m, day] = d.split('-').map(Number)
+  return new Date(y, m - 1, day).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+}
 
 export default function Gallery() {
   const [cat, setCat] = useState('all')
   const { data, isLoading, error } = useQuery({
-    queryKey: ['albums'],
+    queryKey: ['gallery-photos'],
     queryFn: async () => {
-      const { data, error } = await supabase.from('albums').select('*').order('event_date', { ascending: false })
+      // Oldest first: the photo uploaded first is shown first.
+      const { data, error } = await supabase.from('memories').select('*')
+        .eq('type', 'photo').eq('is_public', true)
+        .order('created_at', { ascending: true })
       if (error) throw error
-      const albums = data as Album[]
-      const urls = await signedUrls('memories', albums.map((a) => a.cover_path).filter((p): p is string => !!p))
-      return { albums, urls }
+      const photos = data as Memory[]
+      // Albums are only used to work out each photo's category; they are not displayed.
+      const { data: albumRows } = await supabase.from('albums').select('id, category')
+      const categories: Record<string, string> = {}
+      ;(albumRows as Pick<Album, 'id' | 'category'>[] | null)?.forEach((a) => { categories[a.id] = a.category })
+      const urls = await signedUrls('memories', photos.map((p) => p.storage_path))
+      return { photos, urls, categories }
     },
   })
-  const shown = data?.albums.filter((a) => cat === 'all' || a.category === cat) ?? []
+  const categoryOf = (p: Memory) => (p.album_id && data?.categories[p.album_id]) || 'other'
+  const shown = data?.photos.filter((p) => cat === 'all' || categoryOf(p) === cat) ?? []
   return (
     <section className="band px-[5vw] py-10">
       <h1 className="mb-6 text-center text-4xl">Moments Gallery</h1>
@@ -29,11 +44,11 @@ export default function Gallery() {
         ))}
       </div>
       {isLoading && <p className="text-center">Loading…</p>}
-      {error && <p role="alert" className="text-center">Could not load albums. Check your Supabase keys and try again.</p>}
-      {data && shown.length === 0 && <p className="text-center">No albums here yet.</p>}
+      {error && <p role="alert" className="text-center">Could not load photos. Check your Supabase keys and try again.</p>}
+      {data && shown.length === 0 && <p className="text-center">No photos here yet.</p>}
       <div className="grid grid-cols-2 justify-items-center gap-6 md:grid-cols-3 lg:grid-cols-4">
-        {shown.map((a) => (
-          <Polaroid key={a.id} src={a.cover_path ? data?.urls[a.cover_path] : undefined} caption={a.title} />
+        {shown.map((p) => (
+          <Polaroid key={p.id} src={data?.urls[p.storage_path]} caption={p.title ?? ''} date={formatDate(p.taken_on)} />
         ))}
       </div>
     </section>
