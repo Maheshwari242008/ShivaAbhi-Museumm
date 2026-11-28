@@ -1,0 +1,231 @@
+import { useState, type FormEvent } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { supabase } from '../lib/supabase'
+import { THEMES } from '../lib/themes'
+import type { Album, FanNote, SiteSettings } from '../types'
+
+const TABS = ['Overview', 'Upload', 'Albums', 'Fanbook', 'Settings'] as const
+type Tab = (typeof TABS)[number]
+
+export default function Dashboard() {
+  const [tab, setTab] = useState<Tab>('Overview')
+  return (
+    <section className="mx-auto max-w-4xl px-[5vw] py-8">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-3xl">Creator dashboard</h1>
+        <button className="btn" onClick={() => supabase.auth.signOut()}>Sign out</button>
+      </div>
+      <div className="mb-6 flex flex-wrap gap-2">
+        {TABS.map((t) => (
+          <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}
+            className={`rounded-full px-4 py-1 text-sm text-[#3B2A33] ${tab === t ? 'bg-a1 ring-2 ring-accent' : 'bg-a2'}`}>{t}</button>
+        ))}
+      </div>
+      <div className="paper p-5">
+        {tab === 'Overview' && <Overview />}
+        {tab === 'Upload' && <Upload />}
+        {tab === 'Albums' && <Albums />}
+        {tab === 'Fanbook' && <FanbookApproval />}
+        {tab === 'Settings' && <Settings />}
+      </div>
+    </section>
+  )
+}
+
+async function count(table: string, filter?: [string, string]) {
+  let q = supabase.from(table).select('*', { count: 'exact', head: true })
+  if (filter) q = q.eq(filter[0], filter[1])
+  return (await q).count ?? 0
+}
+
+function Overview() {
+  const { data } = useQuery({
+    queryKey: ['counts'],
+    queryFn: async () => ({
+      memories: await count('memories'), albums: await count('albums'), pending: await count('fanbook_notes', ['status', 'pending']),
+    }),
+  })
+  const items = [['Memories', data?.memories], ['Albums', data?.albums], ['Pending fan notes', data?.pending]] as const
+  return (
+    <div className="grid gap-3 sm:grid-cols-3">
+      {items.map(([label, n], i) => (
+        <div key={label} className="rounded p-4 text-[#3B2A33]" style={{ background: i === 1 ? 'var(--a2)' : 'var(--a1)' }}>
+          <b className="block font-head text-3xl">{n ?? '…'}</b>{label}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function useAlbums() {
+  return useQuery({
+    queryKey: ['dash-albums'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('albums').select('*').order('created_at', { ascending: false })
+      if (error) throw error
+      return data as Album[]
+    },
+  })
+}
+
+function Upload() {
+  const { data: albums } = useAlbums()
+  const qc = useQueryClient()
+  const [albumId, setAlbumId] = useState('')
+  const [title, setTitle] = useState('')
+  const [date, setDate] = useState('')
+  const [isPublic, setIsPublic] = useState(false)
+  const [files, setFiles] = useState<File[]>([])
+  const [status, setStatus] = useState('')
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    if (!files.length) { setStatus('Choose at least one file.'); return }
+    setStatus('Uploading…')
+    for (const file of files) {
+      const path = `${crypto.randomUUID()}-${file.name.replace(/[^\w.-]/g, '_')}`
+      const up = await supabase.storage.from('memories').upload(path, file)
+      if (up.error) { setStatus(`Upload failed for ${file.name}: ${up.error.message}`); return }
+      const type = file.type.startsWith('video') ? 'video' : file.type.startsWith('audio') ? 'audio' : 'photo'
+      const ins = await supabase.from('memories').insert({
+        album_id: albumId || null, type, storage_path: path, title: title || file.name, taken_on: date || null, is_public: isPublic,
+      })
+      if (ins.error) { setStatus(`Saved file but not its details: ${ins.error.message}`); return }
+      if (albumId && type === 'photo') await supabase.from('albums').update({ cover_path: path }).eq('id', albumId).is('cover_path', null)
+    }
+    setStatus(`Uploaded ${files.length} file(s).`)
+    setFiles([]); setTitle('')
+    qc.invalidateQueries()
+  }
+  return (
+    <form onSubmit={submit} className="space-y-3">
+      <select className="field" value={albumId} onChange={(e) => setAlbumId(e.target.value)} aria-label="Album">
+        <option value="">No album</option>
+        {albums?.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}
+      </select>
+      <input className="field" placeholder="Title (optional)" value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Title" />
+      <input className="field" type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date" />
+      <input className="field" type="file" multiple accept="image/*,video/*,audio/*" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} aria-label="Files" />
+      <label className="flex items-center gap-2"><input type="checkbox" checked={isPublic} onChange={(e) => setIsPublic(e.target.checked)} /> Show publicly</label>
+      <button className="btn">Upload</button>
+      {status && <p role="status">{status}</p>}
+    </form>
+  )
+}
+
+function Albums() {
+  const { data: albums } = useAlbums()
+  const qc = useQueryClient()
+  const [title, setTitle] = useState('')
+  const [category, setCategory] = useState('family')
+  const [date, setDate] = useState('')
+  const [description, setDescription] = useState('')
+  const [err, setErr] = useState('')
+
+  async function create(e: FormEvent) {
+    e.preventDefault()
+    const { error } = await supabase.from('albums').insert({ title, category, event_date: date || null, description: description || null })
+    setErr(error ? error.message : '')
+    if (!error) { setTitle(''); setDescription(''); qc.invalidateQueries() }
+  }
+  async function toggle(a: Album) {
+    await supabase.from('albums').update({ is_public: !a.is_public }).eq('id', a.id)
+    qc.invalidateQueries()
+  }
+  return (
+    <div className="space-y-6">
+      <form onSubmit={create} className="space-y-3">
+        <input className="field" placeholder="Album title" value={title} onChange={(e) => setTitle(e.target.value)} required aria-label="Album title" />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <select className="field" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category">
+            <option value="festival">Festival</option><option value="anniversary">Anniversary</option><option value="family">Family celebration</option><option value="other">Other</option>
+          </select>
+          <input className="field" type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date" />
+        </div>
+        <textarea className="field" rows={2} placeholder="Description" value={description} onChange={(e) => setDescription(e.target.value)} aria-label="Description" />
+        <button className="btn">Create album</button>
+        {err && <p role="alert">{err}</p>}
+      </form>
+      <ul>
+        {albums?.map((a) => (
+          <li key={a.id} className="flex items-center justify-between border-t py-2">
+            <span>{a.title} <small className="text-muted">({a.category})</small></span>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={a.is_public} onChange={() => toggle(a)} /> Public</label>
+          </li>
+        ))}
+        {albums?.length === 0 && <li className="text-muted">No albums yet. Create your first one above.</li>}
+      </ul>
+    </div>
+  )
+}
+
+function FanbookApproval() {
+  const qc = useQueryClient()
+  const { data } = useQuery({
+    queryKey: ['pending-notes'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('fanbook_notes').select('*').eq('status', 'pending').order('created_at')
+      if (error) throw error
+      return data as FanNote[]
+    },
+  })
+  async function decide(id: string, status: 'approved' | 'rejected') {
+    await supabase.from('fanbook_notes').update({ status }).eq('id', id)
+    qc.invalidateQueries()
+  }
+  if (data?.length === 0) return <p className="text-muted">No notes waiting for approval.</p>
+  return (
+    <ul className="space-y-3">
+      {data?.map((n) => (
+        <li key={n.id} className="border-b pb-3">
+          <p>{n.message}</p>
+          <small className="text-muted">{n.name}{n.city ? `, ${n.city}` : ''}</small>
+          <div className="mt-2 flex gap-2">
+            <button className="btn" onClick={() => decide(n.id, 'approved')}>Approve</button>
+            <button className="btn" onClick={() => decide(n.id, 'rejected')}>Reject</button>
+          </div>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function Settings() {
+  const qc = useQueryClient()
+  const { data } = useQuery({
+    queryKey: ['settings'],
+    queryFn: async () => (await supabase.from('site_settings').select('*').eq('id', 1).single()).data as SiteSettings,
+  })
+  const [msg, setMsg] = useState('')
+  async function save(patch: Partial<SiteSettings>) {
+    const { error } = await supabase.from('site_settings').update(patch).eq('id', 1)
+    setMsg(error ? error.message : 'Saved.')
+    qc.invalidateQueries({ queryKey: ['settings'] })
+  }
+  async function photo(slot: 'family_photo_1' | 'family_photo_2', file?: File) {
+    if (!file) return
+    const path = `${slot}-${Date.now()}-${file.name.replace(/[^\w.-]/g, '_')}`
+    const up = await supabase.storage.from('site').upload(path, file)
+    if (up.error) { setMsg(up.error.message); return }
+    save({ [slot]: path })
+  }
+  return (
+    <div className="space-y-4">
+      <label className="block">Default theme for visitors
+        <select className="field mt-1" value={data?.default_theme ?? 'lavender'} onChange={(e) => save({ default_theme: e.target.value })}>
+          {THEMES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+        </select>
+      </label>
+      <label className="block">Home page tagline
+        <input className="field mt-1" defaultValue={data?.tagline} key={data?.tagline} onBlur={(e) => save({ tagline: e.target.value })} />
+      </label>
+      <label className="block">Family photo 1
+        <input className="field mt-1" type="file" accept="image/*" onChange={(e) => photo('family_photo_1', e.target.files?.[0])} />
+      </label>
+      <label className="block">Family photo 2
+        <input className="field mt-1" type="file" accept="image/*" onChange={(e) => photo('family_photo_2', e.target.files?.[0])} />
+      </label>
+      {msg && <p role="status">{msg}</p>}
+    </div>
+  )
+}
