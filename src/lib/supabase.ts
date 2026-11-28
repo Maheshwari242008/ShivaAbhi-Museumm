@@ -9,9 +9,14 @@ export const supabase = createClient(url ?? 'http://localhost', key ?? 'missing'
 /** Signed URLs for files in the private "memories" bucket. */
 export async function signedUrls(bucket: string, paths: string[]) {
   const out: Record<string, string> = {}
-  if (!paths.length) return out
-  const { data } = await supabase.storage.from(bucket).createSignedUrls(paths, 3600)
-  data?.forEach((d) => { if (d.path && d.signedUrl) out[d.path] = d.signedUrl })
+
+  for (const path of paths) {
+    const { data } = supabase.storage
+      .from(bucket)
+      .getPublicUrl(path)
+
+    out[path] = data.publicUrl
+  }
   return out
 }
 export const sitePhoto = (p: string | null) => (p ? supabase.storage.from('site').getPublicUrl(p).data.publicUrl : undefined)
