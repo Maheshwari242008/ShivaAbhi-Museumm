@@ -34,7 +34,7 @@ export default function Layout() {
         </div>
       </header>
       <main><Outlet /></main>
-      <footer className="p-8 text-center text-sm text-muted">Made with love for Shivani &amp; Abhishek</footer>
+      <footer className="p-8 text-center text-sm text-muted">Made with love for ShivAbhi from Maheshwari....</footer>
     </div>
   )
 }
