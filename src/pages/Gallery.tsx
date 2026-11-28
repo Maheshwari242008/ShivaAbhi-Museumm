@@ -4,6 +4,7 @@ import Polaroid from '../components/Polaroid'
 import { signedUrls, supabase } from '../lib/supabase'
 import type { Album, Memory } from '../types'
 import { CATEGORIES, isKnownCategory } from '../lib/categories'
+import GapIcons from '../components/GapIcons'
 
 const CATS: [string, string][] = [['all', 'All'], ...CATEGORIES.map(([id, label]) => [id, label] as [string, string])]
 
@@ -38,7 +39,7 @@ export default function Gallery() {
     return c && isKnownCategory(c) ? c : 'other'
   }
   const shown = data?.photos.filter((p) => cat === 'all' || categoryOf(p) === cat) ?? []
-  return (
+    return (
     <section className="band px-[5vw] py-10">
       <h1 className="mb-6 text-center text-4xl">Moments Gallery</h1>
       <div className="mb-8 flex flex-wrap justify-center gap-2">
@@ -50,9 +51,12 @@ export default function Gallery() {
       {isLoading && <p className="text-center">Loading…</p>}
       {error && <p role="alert" className="text-center">Could not load photos. Check your Supabase keys and try again.</p>}
       {data && shown.length === 0 && <p className="text-center">No photos here yet.</p>}
-      <div className="grid grid-cols-2 justify-items-center gap-6 md:grid-cols-3 lg:grid-cols-4">
-        {shown.map((p) => (
-          <Polaroid key={p.id} src={data?.urls[p.storage_path]} caption={p.title ?? ''} date={formatDate(p.taken_on)} />
+      <div className="grid grid-cols-2 justify-items-center gap-x-8 gap-y-10 md:grid-cols-3 lg:grid-cols-4">
+        {shown.map((p, i) => (
+          <div key={p.id} className="gap-cell">
+            <Polaroid fullPhoto className="max-w-none" src={data?.urls[p.storage_path]} caption={p.title ?? ''} date={formatDate(p.taken_on)} />
+            <GapIcons seed={i} />
+          </div>
         ))}
       </div>
     </section>
