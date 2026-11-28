@@ -1,36 +1,115 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { signedUrls, sitePhoto, supabase } from '../lib/supabase'
 import { THEMES } from '../lib/themes'
 import { CATEGORIES, DEFAULT_CATEGORY, categoryLabel, isKnownCategory } from '../lib/categories'
 import type { Album, FanNote, JourneyEvent, Memory, SiteSettings } from '../types'
+import '../dashboard.css'
 
+// ---- Icons (simple line icons, drawn here so no extra package is needed) ----
+const ICONS = {
+  overview: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
+  upload: <><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5" /><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></>,
+  albums: <><path d="M4 5a2 2 0 0 1 2-2h12v15H6a2 2 0 0 0-2 2V5z" /><path d="M18 18v3H6" /></>,
+  photos: <><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="1.7" /><path d="m21 16-5-5-8 9" /></>,
+  journey: <><path d="M5 21V4" /><path d="M5 4h11l-2 4 2 4H5" /></>,
+  fanbook: <path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.5-7 10-7 10z" />,
+  settings: <><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></>,
+} satisfies Record<string, ReactNode>
+type IconName = keyof typeof ICONS
 
-const TABS = ['Overview', 'Upload', 'Albums', 'Photos', 'Journey', 'Fanbook', 'Settings'] as const
-type Tab = (typeof TABS)[number]
+function Icon({ name }: { name: IconName }) {
+  return <svg className="ico" viewBox="0 0 24 24" aria-hidden="true">{ICONS[name]}</svg>
+}
+
+function Empty({ icon, text, children }: { icon: IconName; text: string; children?: ReactNode }) {
+  return <div className="empty"><Icon name={icon} /><p>{text}</p>{children}</div>
+}
+
+function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <label className="switch">
+      <input className="sr-only" type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span className="switch-track" aria-hidden="true" />
+      {label}
+    </label>
+  )
+}
+
+// ---- Page shell ----
+const TABS = [
+  ['Overview', 'overview'], ['Upload', 'upload'], ['Albums', 'albums'], ['Photos', 'photos'],
+  ['Journey', 'journey'], ['Fanbook', 'fanbook'], ['Settings', 'settings'],
+] as const
+type Tab = (typeof TABS)[number][0]
+
+const INTRO: Record<Tab, [string, string]> = {
+  Overview: ['At a glance', 'A quick look at your museum and what needs your attention.'],
+  Upload: ['Upload memories', 'Add photos, videos or audio. Only items marked public are shown on the website.'],
+  Albums: ['Albums', 'Group your memories into albums. Edit the details, choose who can see each one, or remove it.'],
+  Photos: ['Photos and files', 'Rename, re-date, move between albums, pick album covers, or delete.'],
+  Journey: ['Our journey', 'The milestones shown on the Journey page, in date order.'],
+  Fanbook: ['Fanbook notes', 'Read what visitors wrote and choose which notes appear on the site.'],
+  Settings: ['Site settings', 'Theme, wording and photos for the Home page.'],
+}
+
+function useCounts() {
+  return useQuery({
+    queryKey: ['counts'],
+    queryFn: async () => {
+      const [memories, albums, milestones, pending] = await Promise.all([
+        count('memories'), count('albums'), count('journey_events'), count('fanbook_notes', ['status', 'pending']),
+      ])
+      return { memories, albums, milestones, pending }
+    },
+  })
+}
 
 export default function Dashboard() {
   const [tab, setTab] = useState<Tab>('Overview')
+  const { data: counts } = useCounts()
+  // The site header is sticky, so tell the CSS how tall it is. The side menu then sticks just below it.
+  useEffect(() => {
+    const header = document.querySelector('.site-header')
+    if (!header) return
+    const update = () => document.documentElement.style.setProperty('--header-h', `${header.getBoundingClientRect().height}px`)
+    update()
+    const ro = new ResizeObserver(update)
+    ro.observe(header)
+    return () => ro.disconnect()
+  }, [])
+  const today = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })
   return (
-    <section className="mx-auto max-w-4xl px-[5vw] py-8">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-3xl">Creator dashboard</h1>
-        <button className="btn" onClick={() => supabase.auth.signOut()}>Sign out</button>
-      </div>
-      <div className="mb-6 flex flex-wrap gap-2">
-        {TABS.map((t) => (
-          <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}
-            className={`rounded-full px-4 py-1 text-sm text-[#3B2A33] ${tab === t ? 'bg-a1 ring-2 ring-accent' : 'bg-a2'}`}>{t}</button>
-        ))}
-      </div>
-      <div className="paper p-5">
-        {tab === 'Overview' && <Overview />}
-        {tab === 'Upload' && <Upload />}
-        {tab === 'Albums' && <Albums />}
-        {tab === 'Photos' && <Photos />}
-        {tab === 'Journey' && <JourneyAdmin />}
-        {tab === 'Fanbook' && <FanbookApproval />}
-        {tab === 'Settings' && <Settings />}
+    <section className="dash">
+      <header className="dash-hello">
+        <div>
+          <span className="dash-hand">Welcome back,</span>
+          <h1>ShivAbhi</h1>
+        </div>
+        <div className="dash-meta">
+          <span className="mode-badge"><span aria-hidden="true">✦</span> Creator mode</span>
+          <span className="dash-date">{today}</span>
+        </div>
+      </header>
+      <div className="dash-shell">
+        <nav className="paper dash-nav" aria-label="Dashboard sections">
+          {TABS.map(([t, icon]) => (
+            <button key={t} className="dash-tab" aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)}>
+              <Icon name={icon} />{t}
+              {t === 'Fanbook' && !!counts?.pending && <span className="badge" aria-label={`${counts.pending} waiting`}>{counts.pending}</span>}
+            </button>
+          ))}
+        </nav>
+        <div className="paper panel">
+          <div className="panel-head"><h2>{INTRO[tab][0]}</h2><p>{INTRO[tab][1]}</p></div>
+          {tab === 'Overview' && <Overview go={setTab} />}
+          {tab === 'Upload' && <Upload />}
+          {tab === 'Albums' && <Albums />}
+          {tab === 'Photos' && <Photos />}
+          {tab === 'Journey' && <JourneyAdmin />}
+          {tab === 'Fanbook' && <FanbookApproval />}
+          {tab === 'Settings' && <Settings />}
+        </div>
       </div>
     </section>
   )
@@ -42,21 +121,58 @@ async function count(table: string, filter?: [string, string]) {
   return (await q).count ?? 0
 }
 
-function Overview() {
-  const { data } = useQuery({
-    queryKey: ['counts'],
-    queryFn: async () => ({
-      memories: await count('memories'), albums: await count('albums'), pending: await count('fanbook_notes', ['status', 'pending']),
-    }),
+// ---- Overview ----
+function Overview({ go }: { go: (t: Tab) => void }) {
+  const { data } = useCounts()
+  const { data: recent } = useQuery({
+    queryKey: ['dash-recent'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('memories').select('id, title, storage_path')
+        .eq('type', 'photo').order('created_at', { ascending: false }).limit(8)
+      if (error) throw error
+      const rows = data as { id: string; title: string | null; storage_path: string }[]
+      const urls = await signedUrls('memories', rows.map((r) => r.storage_path))
+      return rows.map((r) => ({ id: r.id, title: r.title, url: urls[r.storage_path] }))
+    },
   })
-  const items = [['Memories', data?.memories], ['Albums', data?.albums], ['Pending fan notes', data?.pending]] as const
+  const stats: [IconName, string, number | undefined, boolean][] = [
+    ['photos', 'Memories', data?.memories, false],
+    ['albums', 'Albums', data?.albums, false],
+    ['journey', 'Milestones', data?.milestones, false],
+    ['fanbook', 'Notes waiting', data?.pending, !!data?.pending],
+  ]
   return (
-    <div className="grid gap-3 sm:grid-cols-3">
-      {items.map(([label, n], i) => (
-        <div key={label} className="rounded p-4 text-[#3B2A33]" style={{ background: i === 1 ? 'var(--a2)' : 'var(--a1)' }}>
-          <b className="block font-head text-3xl">{n ?? '…'}</b>{label}
+    <div className="stack">
+      <div className="stat-grid">
+        {stats.map(([icon, label, n, alert]) => (
+          <div key={label} className={`stat ${alert ? 'stat-alert' : ''}`}>
+            <span className="stat-ico"><Icon name={icon} /></span>
+            <div><b>{n ?? '…'}</b><small>{label}</small></div>
+          </div>
+        ))}
+      </div>
+      <div>
+        <h3 className="section-title">Quick actions</h3>
+        <div className="quick">
+          <button onClick={() => go('Upload')}><Icon name="upload" />Upload photos</button>
+          <button onClick={() => go('Albums')}><Icon name="albums" />New album</button>
+          <button onClick={() => go('Journey')}><Icon name="journey" />Add milestone</button>
+          <button onClick={() => go('Fanbook')}><Icon name="fanbook" />Review notes</button>
         </div>
-      ))}
+      </div>
+      <div>
+        <h3 className="section-title">Latest uploads</h3>
+        {recent?.length === 0 && (
+          <Empty icon="photos" text="No photos yet. Your first upload will show up here.">
+            <button className="btn btn-sm" onClick={() => go('Upload')}>Upload your first photo</button>
+          </Empty>
+        )}
+        <div className="thumbs">
+          {recent?.map((r) => r.url
+            ? <img key={r.id} src={r.url} alt={r.title ?? 'Photo'} loading="lazy" />
+            : <div key={r.id} className="thumb-empty">Photo</div>)}
+        </div>
+      </div>
     </div>
   )
 }
@@ -72,6 +188,7 @@ function useAlbums() {
   })
 }
 
+// ---- Upload ----
 function Upload() {
   const { data: albums } = useAlbums()
   const qc = useQueryClient()
@@ -81,42 +198,68 @@ function Upload() {
   const [isPublic, setIsPublic] = useState(false)
   const [files, setFiles] = useState<File[]>([])
   const [status, setStatus] = useState('')
+  const [busy, setBusy] = useState(false)
 
-  async function submit(e: FormEvent) {
-    e.preventDefault()
-    if (!files.length) { setStatus('Choose at least one file.'); return }
-    setStatus('Uploading…')
+  async function run(): Promise<string> {
+    const n = files.length
     for (const file of files) {
       const path = `${crypto.randomUUID()}-${file.name.replace(/[^\w.-]/g, '_')}`
       const up = await supabase.storage.from('memories').upload(path, file)
-      if (up.error) { setStatus(`Upload failed for ${file.name}: ${up.error.message}`); return }
+      if (up.error) return `Upload failed for ${file.name}: ${up.error.message}`
       const type = file.type.startsWith('video') ? 'video' : file.type.startsWith('audio') ? 'audio' : 'photo'
       const ins = await supabase.from('memories').insert({
         album_id: albumId || null, type, storage_path: path, title: title || file.name, taken_on: date || null, is_public: isPublic,
       })
-      if (ins.error) { setStatus(`Saved file but not its details: ${ins.error.message}`); return }
+      if (ins.error) return `Saved file but not its details: ${ins.error.message}`
       if (albumId && type === 'photo') await supabase.from('albums').update({ cover_path: path }).eq('id', albumId).is('cover_path', null)
     }
-    setStatus(`Uploaded ${files.length} file(s).`)
     setFiles([]); setTitle('')
+    return `Uploaded ${n} file(s).`
+  }
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    if (!files.length) { setStatus('Choose at least one file.'); return }
+    setBusy(true); setStatus('Uploading…')
+    setStatus(await run())
+    setBusy(false)
     qc.invalidateQueries()
   }
   return (
-    <form onSubmit={submit} className="space-y-3">
-      <select className="field" value={albumId} onChange={(e) => setAlbumId(e.target.value)} aria-label="Album">
-        <option value="">No album</option>
-        {albums?.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}
-      </select>
-      <input className="field" placeholder="Title (optional)" value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Title" />
-      <input className="field" type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date" />
-      <input className="field" type="file" multiple accept="image/*,video/*,audio/*" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} aria-label="Files" />
-      <label className="flex items-center gap-2"><input type="checkbox" checked={isPublic} onChange={(e) => setIsPublic(e.target.checked)} /> Show publicly</label>
-      <button className="btn">Upload</button>
-      {status && <p role="status">{status}</p>}
+    <form onSubmit={submit} className="stack">
+      <label className="drop">
+        <input className="sr-only" type="file" multiple accept="image/*,video/*,audio/*" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} aria-label="Files" />
+        <Icon name="upload" />
+        <strong>{files.length ? `${files.length} file${files.length > 1 ? 's' : ''} ready to upload` : 'Choose photos, videos or audio'}</strong>
+        <small>Click here to browse. You can pick many files at once.</small>
+      </label>
+      {files.length > 0 && (
+        <ul className="file-list">
+          {files.slice(0, 8).map((f) => <li key={f.name + f.size}>{f.name}</li>)}
+          {files.length > 8 && <li>+{files.length - 8} more</li>}
+        </ul>
+      )}
+      <div className="form-grid">
+        <label className="lbl">Album
+          <select className="field" value={albumId} onChange={(e) => setAlbumId(e.target.value)}>
+            <option value="">No album</option>
+            {albums?.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}
+          </select>
+        </label>
+        <label className="lbl">Title (optional)
+          <input className="field" placeholder="e.g. Diwali dinner" value={title} onChange={(e) => setTitle(e.target.value)} />
+        </label>
+        <label className="lbl">Date
+          <input className="field" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        </label>
+      </div>
+      <Switch checked={isPublic} onChange={setIsPublic} label="Show publicly on the website" />
+      <div className="row-actions"><button className="btn" disabled={busy}>{busy ? 'Uploading…' : 'Upload'}</button></div>
+      {status && <p role="status" className="msg">{status}</p>}
     </form>
   )
 }
 
+// ---- Albums ----
 /** Category dropdown. If an album still has an old category that is no longer in the list, it is shown as-is instead of silently looking like "Festival". */
 function CategorySelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
@@ -135,6 +278,12 @@ function Albums() {
   const [date, setDate] = useState('')
   const [description, setDescription] = useState('')
   const [err, setErr] = useState('')
+  const coverPaths = (albums ?? []).map((a) => a.cover_path).filter((p): p is string => !!p)
+  const { data: covers } = useQuery({
+    queryKey: ['dash-covers', coverPaths],
+    queryFn: () => signedUrls('memories', coverPaths),
+    enabled: coverPaths.length > 0,
+  })
 
   async function create(e: FormEvent) {
     e.preventDefault()
@@ -143,26 +292,38 @@ function Albums() {
     if (!error) { setTitle(''); setDescription(''); qc.invalidateQueries() }
   }
   return (
-    <div className="space-y-6">
-      <form onSubmit={create} className="space-y-3">
-        <input className="field" placeholder="Album title" value={title} onChange={(e) => setTitle(e.target.value)} required aria-label="Album title" />
-        <div className="grid gap-3 sm:grid-cols-2">
-          <CategorySelect value={category} onChange={setCategory} />
-          <input className="field" type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date" />
+    <div className="stack">
+      <form onSubmit={create} className="stack-sm">
+        <h3 className="section-title">Create an album</h3>
+        <div className="form-grid">
+          <label className="lbl">Title
+            <input className="field" placeholder="e.g. Diwali 2025" value={title} onChange={(e) => setTitle(e.target.value)} required />
+          </label>
+          <label className="lbl">Category
+            <CategorySelect value={category} onChange={setCategory} />
+          </label>
+          <label className="lbl">Date
+            <input className="field" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          </label>
         </div>
-        <textarea className="field" rows={2} placeholder="Description" value={description} onChange={(e) => setDescription(e.target.value)} aria-label="Description" />
-        <button className="btn">Create album</button>
-        {err && <p role="alert">{err}</p>}
+        <label className="lbl">Description
+          <textarea className="field" rows={2} placeholder="A line or two about this album" value={description} onChange={(e) => setDescription(e.target.value)} />
+        </label>
+        <div className="row-actions"><button className="btn">Create album</button></div>
+        {err && <p role="alert" className="msg msg-err">{err}</p>}
       </form>
-      <ul>
-        {albums?.map((a) => <AlbumRow key={a.id} album={a} />)}
-        {albums?.length === 0 && <li className="text-muted">No albums yet. Create your first one above.</li>}
-      </ul>
+      <div>
+        <h3 className="section-title">Your albums{albums ? ` (${albums.length})` : ''}</h3>
+        {albums?.length === 0 && <Empty icon="albums" text="No albums yet. Create your first one above." />}
+        <div className="card-grid">
+          {albums?.map((a) => <AlbumCard key={a.id} album={a} cover={a.cover_path ? covers?.[a.cover_path] : undefined} />)}
+        </div>
+      </div>
     </div>
   )
 }
 
-function AlbumRow({ album }: { album: Album }) {
+function AlbumCard({ album, cover }: { album: Album; cover?: string }) {
   const qc = useQueryClient()
   const [editing, setEditing] = useState(false)
   const [title, setTitle] = useState(album.title)
@@ -195,38 +356,45 @@ function AlbumRow({ album }: { album: Album }) {
     qc.invalidateQueries()
   }
 
-  if (editing) return (
-    <li className="border-t py-3">
-      <form onSubmit={save} className="space-y-3">
-        <input className="field" value={title} onChange={(e) => setTitle(e.target.value)} required aria-label="Album title" />
-        <div className="grid gap-3 sm:grid-cols-2">
+  return (
+    <article className="card">
+      <div className="card-img">
+        {cover ? <img src={cover} alt="" loading="lazy" /> : <span>No cover yet</span>}
+        <span className={`pill ${album.is_public ? 'pill-ok' : ''}`}>{album.is_public ? 'Public' : 'Private'}</span>
+      </div>
+      {editing ? (
+        <form onSubmit={save} className="card-body">
+          <input className="field" value={title} onChange={(e) => setTitle(e.target.value)} required aria-label="Album title" />
           <CategorySelect value={category} onChange={setCategory} />
           <input className="field" type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date" />
+          <textarea className="field" rows={2} placeholder="Description" value={description} onChange={(e) => setDescription(e.target.value)} aria-label="Description" />
+          <div className="card-actions">
+            <button className="btn btn-sm">Save</button>
+            <button type="button" className="btn btn-sm btn-quiet" onClick={cancel}>Cancel</button>
+          </div>
+          {msg && <p role="alert" className="msg msg-err">{msg}</p>}
+        </form>
+      ) : (
+        <div className="card-body">
+          <h3>{album.title}</h3>
+          <div className="card-meta">
+            <span className="pill">{categoryLabel(album.category)}</span>
+            {album.event_date && <span>{album.event_date}</span>}
+          </div>
+          {album.description && <p className="card-meta">{album.description}</p>}
+          <Switch checked={album.is_public} onChange={togglePublic} label="Public" />
+          <div className="card-actions">
+            <button className="btn btn-sm" onClick={() => setEditing(true)}>Edit</button>
+            <button className="btn btn-sm btn-danger" onClick={remove}>Delete</button>
+          </div>
+          {msg && <p role="alert" className="msg msg-err">{msg}</p>}
         </div>
-        <textarea className="field" rows={2} placeholder="Description" value={description} onChange={(e) => setDescription(e.target.value)} aria-label="Description" />
-        <div className="flex gap-2">
-          <button className="btn">Save</button>
-          <button type="button" className="btn" onClick={cancel}>Cancel</button>
-        </div>
-        {msg && <p role="alert">{msg}</p>}
-      </form>
-    </li>
-  )
-  return (
-    <li className="flex flex-wrap items-center justify-between gap-2 border-t py-2">
-      <span>
-        {album.title} <small className="text-muted">({categoryLabel(album.category)}{album.event_date ? `, ${album.event_date}` : ''})</small>
-        {msg && <small role="alert" className="block">{msg}</small>}
-      </span>
-      <span className="flex flex-wrap items-center gap-3 text-sm">
-        <label className="flex items-center gap-2"><input type="checkbox" checked={album.is_public} onChange={togglePublic} /> Public</label>
-        <button className="btn" onClick={() => setEditing(true)}>Edit</button>
-        <button className="btn" onClick={remove}>Delete</button>
-      </span>
-    </li>
+      )}
+    </article>
   )
 }
 
+// ---- Photos ----
 function Photos() {
   const { data: albums } = useAlbums()
   const [filter, setFilter] = useState('all') // 'all', 'none' (no album) or an album id
@@ -242,23 +410,27 @@ function Photos() {
   })
   const shown = data?.rows.filter((r) => filter === 'all' || (filter === 'none' ? !r.album_id : r.album_id === filter)) ?? []
   return (
-    <div className="space-y-4">
-      <select className="field" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Show photos from">
-        <option value="all">All photos</option>
-        <option value="none">Not in an album</option>
-        {albums?.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}
-      </select>
-      {isLoading && <p>Loading…</p>}
-      {error && <p role="alert">Could not load photos.</p>}
-      {data && shown.length === 0 && <p className="text-muted">Nothing here yet. Add files in the Upload tab.</p>}
-      <ul>
-        {shown.map((m) => <PhotoRow key={m.id} m={m} url={data?.urls[m.storage_path]} albums={albums ?? []} />)}
-      </ul>
+    <div className="stack">
+      <div className="form-grid">
+        <label className="lbl">Show photos from
+          <select className="field" value={filter} onChange={(e) => setFilter(e.target.value)}>
+            <option value="all">All photos</option>
+            <option value="none">Not in an album</option>
+            {albums?.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}
+          </select>
+        </label>
+      </div>
+      {isLoading && <p className="empty">Loading…</p>}
+      {error && <p role="alert" className="msg msg-err">Could not load photos.</p>}
+      {data && shown.length === 0 && <Empty icon="photos" text="Nothing here yet. Add files in the Upload tab." />}
+      <div className="card-grid">
+        {shown.map((m) => <PhotoCard key={m.id} m={m} url={data?.urls[m.storage_path]} albums={albums ?? []} />)}
+      </div>
     </div>
   )
 }
 
-function PhotoRow({ m, url, albums }: { m: Memory; url?: string; albums: Album[] }) {
+function PhotoCard({ m, url, albums }: { m: Memory; url?: string; albums: Album[] }) {
   const qc = useQueryClient()
   const [title, setTitle] = useState(m.title ?? '')
   const [date, setDate] = useState(m.taken_on ?? '')
@@ -297,30 +469,29 @@ function PhotoRow({ m, url, albums }: { m: Memory; url?: string; albums: Album[]
   }
 
   return (
-    <li className="flex flex-wrap gap-3 border-t py-3">
-      {m.type === 'photo' && url
-        ? <img src={url} alt={m.title ?? 'Photo'} loading="lazy" className="h-24 w-24 rounded object-cover" />
-        : <div className="grid h-24 w-24 place-items-center rounded bg-a1 text-sm text-[#3B2A33]">{m.type}</div>}
-      <div className="min-w-[14rem] flex-1 space-y-2">
-        <input className="field" placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Title" />
-        <div className="grid gap-2 sm:grid-cols-2">
-          <input className="field" type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date" />
-          <select className="field" value={albumId} onChange={(e) => setAlbumId(e.target.value)} aria-label="Album">
-            <option value="">No album</option>
-            {albums.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}
-          </select>
-        </div>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={isPublic} onChange={(e) => setIsPublic(e.target.checked)} /> Show publicly</label>
-        <div className="flex flex-wrap items-center gap-2">
-          <button className="btn" disabled={!dirty} onClick={save}>Save</button>
-          {isCover
-            ? <span className="text-sm">✓ Album cover</span>
-            : <button className="btn" disabled={m.type !== 'photo' || !m.album_id || albumChanged} onClick={makeCover}>Make album cover</button>}
-          <button className="btn" onClick={remove}>Delete</button>
-        </div>
-        {msg && <p role="status" className="text-sm">{msg}</p>}
+    <article className="card">
+      <div className="card-img">
+        {m.type === 'photo' && url ? <img src={url} alt={m.title ?? 'Photo'} loading="lazy" /> : <span>{m.type}</span>}
+        {isCover && <span className="pill pill-ok">Album cover</span>}
       </div>
-    </li>
+      <div className="card-body">
+        <input className="field" placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Title" />
+        <input className="field" type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date" />
+        <select className="field" value={albumId} onChange={(e) => setAlbumId(e.target.value)} aria-label="Album">
+          <option value="">No album</option>
+          {albums.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}
+        </select>
+        <Switch checked={isPublic} onChange={setIsPublic} label="Show publicly" />
+        <div className="card-actions">
+          <button className="btn btn-sm" disabled={!dirty} onClick={save}>Save</button>
+          {!isCover && (
+            <button className="btn btn-sm btn-quiet" disabled={m.type !== 'photo' || !m.album_id || albumChanged} onClick={makeCover}>Make cover</button>
+          )}
+          <button className="btn btn-sm btn-danger" onClick={remove}>Delete</button>
+        </div>
+        {msg && <p role="status" className="msg">{msg}</p>}
+      </div>
+    </article>
   )
 }
 
@@ -367,25 +538,34 @@ function JourneyAdmin() {
     qc.invalidateQueries()
   }
   return (
-    <div className="space-y-6">
-      <form onSubmit={add} className="space-y-3">
-        <h2 className="text-xl">Add a milestone</h2>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <input className="field" type="date" value={date} onChange={(e) => setDate(e.target.value)} required aria-label="Date" />
-          <input className="field" placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} required aria-label="Title" />
+    <div className="stack">
+      <form onSubmit={add} className="stack-sm">
+        <h3 className="section-title">Add a milestone</h3>
+        <div className="form-grid">
+          <label className="lbl">Date
+            <input className="field" type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+          </label>
+          <label className="lbl">Title
+            <input className="field" placeholder="e.g. Our first meeting" value={title} onChange={(e) => setTitle(e.target.value)} required />
+          </label>
         </div>
-        <textarea className="field" rows={3} placeholder="Story (optional)" value={story} onChange={(e) => setStory(e.target.value)} aria-label="Story" />
-        <label className="block text-sm">Small photo (optional)
-          <input key={fileKey} className="field mt-1" type="file" accept={IMG_TYPES} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+        <label className="lbl">Story (optional)
+          <textarea className="field" rows={3} placeholder="Tell the story behind this moment" value={story} onChange={(e) => setStory(e.target.value)} />
         </label>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={isPublic} onChange={(e) => setIsPublic(e.target.checked)} /> Show publicly</label>
-        <button className="btn">Add milestone</button>
-        {msg && <p role="status">{msg}</p>}
+        <label className="lbl">Small photo (optional)
+          <input key={fileKey} className="field" type="file" accept={IMG_TYPES} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+        </label>
+        <Switch checked={isPublic} onChange={setIsPublic} label="Show publicly" />
+        <div className="row-actions"><button className="btn">Add milestone</button></div>
+        {msg && <p role="status" className="msg">{msg}</p>}
       </form>
-      {isLoading && <p>Loading…</p>}
-      {error && <p role="alert">Could not load the journey.</p>}
-      {data?.length === 0 && <p className="text-muted">No milestones yet. Add your first one above.</p>}
-      <ul>{data?.map((ev) => <JourneyRow key={ev.id} ev={ev} />)}</ul>
+      <div>
+        <h3 className="section-title">Milestones{data ? ` (${data.length})` : ''}</h3>
+        {isLoading && <p className="empty">Loading…</p>}
+        {error && <p role="alert" className="msg msg-err">Could not load the journey.</p>}
+        {data?.length === 0 && <Empty icon="journey" text="No milestones yet. Add your first one above." />}
+        <div className="rows">{data?.map((ev) => <JourneyRow key={ev.id} ev={ev} />)}</div>
+      </div>
     </div>
   )
 }
@@ -426,36 +606,37 @@ function JourneyRow({ ev }: { ev: JourneyEvent }) {
     qc.invalidateQueries()
   }
   return (
-    <li className="flex flex-wrap gap-3 border-t py-3">
+    <article className="row-card">
       {current
-        ? <img src={current} alt="" className="h-20 w-20 rounded object-cover" />
-        : <div className="grid h-20 w-20 place-items-center rounded bg-a1 text-xs text-[#3B2A33]">No photo</div>}
-      <div className="min-w-[14rem] flex-1 space-y-2">
-        <div className="grid gap-2 sm:grid-cols-2">
+        ? <img className="row-img" src={current} alt="" />
+        : <div className="row-img">No photo</div>}
+      <div className="stack-sm">
+        <div className="form-grid">
           <input className="field" type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date" />
           <input className="field" value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Title" />
         </div>
         <textarea className="field" rows={2} placeholder="Story" value={story} onChange={(e) => setStory(e.target.value)} aria-label="Story" />
-        <label className="block text-sm">{ev.image_path && !removeImg ? 'Replace photo' : 'Add photo'}
-          <input key={fileKey} className="field mt-1" type="file" accept={IMG_TYPES} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+        <label className="lbl">{ev.image_path && !removeImg ? 'Replace photo' : 'Add photo'}
+          <input key={fileKey} className="field" type="file" accept={IMG_TYPES} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
         </label>
-        {ev.image_path && (
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={removeImg} onChange={(e) => setRemoveImg(e.target.checked)} /> Remove photo</label>
-        )}
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={isPublic} onChange={(e) => setIsPublic(e.target.checked)} /> Show publicly</label>
-        <div className="flex flex-wrap gap-2">
-          <button className="btn" disabled={!dirty} onClick={save}>Save</button>
-          <button className="btn" onClick={remove}>Delete</button>
+        <div className="row-actions">
+          {ev.image_path && <Switch checked={removeImg} onChange={setRemoveImg} label="Remove photo" />}
+          <Switch checked={isPublic} onChange={setIsPublic} label="Show publicly" />
         </div>
-        {msg && <p role="status" className="text-sm">{msg}</p>}
+        <div className="row-actions">
+          <button className="btn btn-sm" disabled={!dirty} onClick={save}>Save</button>
+          <button className="btn btn-sm btn-danger" onClick={remove}>Delete</button>
+        </div>
+        {msg && <p role="status" className="msg">{msg}</p>}
       </div>
-    </li>
+    </article>
   )
 }
 
+// ---- Fanbook approval ----
 function FanbookApproval() {
   const qc = useQueryClient()
-  const { data } = useQuery({
+  const { data, isLoading } = useQuery({
     queryKey: ['pending-notes'],
     queryFn: async () => {
       const { data, error } = await supabase.from('fanbook_notes').select('*').eq('status', 'pending').order('created_at')
@@ -467,20 +648,36 @@ function FanbookApproval() {
     await supabase.from('fanbook_notes').update({ status }).eq('id', id)
     qc.invalidateQueries()
   }
-  if (data?.length === 0) return <p className="text-muted">No notes waiting for approval.</p>
   return (
-    <ul className="space-y-3">
-      {data?.map((n) => (
-        <li key={n.id} className="border-b pb-3">
-          <p>{n.message}</p>
-          <small className="text-muted">{n.name}{n.city ? `, ${n.city}` : ''}</small>
-          <div className="mt-2 flex gap-2">
-            <button className="btn" onClick={() => decide(n.id, 'approved')}>Approve</button>
-            <button className="btn" onClick={() => decide(n.id, 'rejected')}>Reject</button>
-          </div>
-        </li>
-      ))}
-    </ul>
+    <div className="stack-sm">
+      {isLoading && <p className="empty">Loading…</p>}
+      {data?.length === 0 && <Empty icon="fanbook" text="No notes waiting for approval. You are all caught up!" />}
+      <div className="sticky-grid">
+        {data?.map((n) => (
+          <article key={n.id} className="sticky">
+            <p>{n.message}</p>
+            <small>{n.name}{n.city ? `, ${n.city}` : ''}</small>
+            <div className="row-actions">
+              <button className="btn btn-sm" onClick={() => decide(n.id, 'approved')}>Approve</button>
+              <button className="btn btn-sm btn-quiet" onClick={() => decide(n.id, 'rejected')}>Reject</button>
+            </div>
+          </article>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+// ---- Settings ----
+function PhotoSetting({ label, path, accept, onPick }: { label: string; path: string | null | undefined; accept: string; onPick: (f?: File) => void }) {
+  const url = sitePhoto(path ?? null)
+  return (
+    <div className="setting-photo">
+      {url ? <img src={url} alt="" /> : <div className="thumb-empty">No photo</div>}
+      <label className="lbl">{label}
+        <input className="field" type="file" accept={accept} onChange={(e) => onPick(e.target.files?.[0])} />
+      </label>
+    </div>
   )
 }
 
@@ -504,28 +701,31 @@ function Settings() {
     save({ [slot]: path })
   }
   return (
-    <div className="space-y-4">
-      <label className="block">Default theme for visitors
-        <select className="field mt-1" value={data?.default_theme ?? 'lavender'} onChange={(e) => save({ default_theme: e.target.value })}>
-          {THEMES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-        </select>
-      </label>
-      <label className="block">Home page tagline
-        <input className="field mt-1" defaultValue={data?.tagline} key={data?.tagline} onBlur={(e) => save({ tagline: e.target.value })} />
-      </label>
-      <label className="block">Home page description (shown over the main photo)
-        <textarea className="field mt-1" rows={4} defaultValue={data?.about_text ?? ''} key={data?.about_text ?? 'about'} onBlur={(e) => save({ about_text: e.target.value.trim() || null })} />
-      </label>
-      <label className="block">Home page background photo
-        <input className="field mt-1" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => photo('hero_photo', e.target.files?.[0])} />
-      </label>
-      <label className="block">Family photo 1
-        <input className="field mt-1" type="file" accept="image/*" onChange={(e) => photo('family_photo_1', e.target.files?.[0])} />
-      </label>
-      <label className="block">Family photo 2
-        <input className="field mt-1" type="file" accept="image/*" onChange={(e) => photo('family_photo_2', e.target.files?.[0])} />
-      </label>
-      {msg && <p role="status">{msg}</p>}
+    <div>
+      <div className="setting">
+        <h3 className="section-title">Appearance</h3>
+        <label className="lbl">Default theme for visitors
+          <select className="field" value={data?.default_theme ?? 'lavender'} onChange={(e) => save({ default_theme: e.target.value })}>
+            {THEMES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+          </select>
+        </label>
+      </div>
+      <div className="setting">
+        <h3 className="section-title">Home page</h3>
+        <label className="lbl">Tagline
+          <input className="field" defaultValue={data?.tagline} key={data?.tagline} onBlur={(e) => save({ tagline: e.target.value })} />
+        </label>
+        <label className="lbl">Description (shown over the main photo)
+          <textarea className="field" rows={4} defaultValue={data?.about_text ?? ''} key={data?.about_text ?? 'about'} onBlur={(e) => save({ about_text: e.target.value.trim() || null })} />
+        </label>
+        <PhotoSetting label="Background photo" path={data?.hero_photo} accept={IMG_TYPES} onPick={(f) => photo('hero_photo', f)} />
+      </div>
+      <div className="setting">
+        <h3 className="section-title">Family photos</h3>
+        <PhotoSetting label="Family photo 1" path={data?.family_photo_1} accept="image/*" onPick={(f) => photo('family_photo_1', f)} />
+        <PhotoSetting label="Family photo 2" path={data?.family_photo_2} accept="image/*" onPick={(f) => photo('family_photo_2', f)} />
+      </div>
+      {msg && <p role="status" className="msg">{msg}</p>}
     </div>
   )
 }
