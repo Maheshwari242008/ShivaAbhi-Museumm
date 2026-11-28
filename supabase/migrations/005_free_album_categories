@@ -1,0 +1,4 @@
+-- Run once in Supabase -> SQL Editor.
+-- Removes the database-side list of allowed categories, so the only list is src/lib/categories.ts.
+-- (That mismatch between the two lists is what made "Visits" etc. fail to save before.)
+alter table albums drop constraint if exists albums_category_check;

@@ -3,8 +3,9 @@ import { useQuery } from '@tanstack/react-query'
 import Polaroid from '../components/Polaroid'
 import { signedUrls, supabase } from '../lib/supabase'
 import type { Album, Memory } from '../types'
+import { CATEGORIES, isKnownCategory } from '../lib/categories'
 
-const CATS = [['all', 'All'], ['festival', 'Festivals'], ['anniversary', 'Anniversaries'], ['shivabhi-wedding', 'Shivabhi-Wedding'],['vacation', 'Vacation'], ['other', 'Other']]
+const CATS: [string, string][] = [['all', 'All'], ...CATEGORIES.map(([id, label]) => [id, label] as [string, string])]
 
 // "2024-02-14" -> "14 Feb 2024" (parsed by hand so time zones can't shift the day)
 function formatDate(d: string | null) {
@@ -32,7 +33,10 @@ export default function Gallery() {
       return { photos, urls, categories }
     },
   })
-  const categoryOf = (p: Memory) => (p.album_id && data?.categories[p.album_id]) || 'other'
+  const categoryOf = (p: Memory) => {
+    const c = p.album_id ? data?.categories[p.album_id] : undefined
+    return c && isKnownCategory(c) ? c : 'other'
+  }
   const shown = data?.photos.filter((p) => cat === 'all' || categoryOf(p) === cat) ?? []
   return (
     <section className="band px-[5vw] py-10">

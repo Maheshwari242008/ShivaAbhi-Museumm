@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { signedUrls, supabase } from '../lib/supabase'
 import { THEMES } from '../lib/themes'
+import { CATEGORIES, DEFAULT_CATEGORY, categoryLabel, isKnownCategory } from '../lib/categories'
 import type { Album, FanNote, Memory, SiteSettings } from '../types'
 
 const TABS = ['Overview', 'Upload', 'Albums', 'Photos', 'Fanbook', 'Settings'] as const
@@ -114,13 +115,21 @@ function Upload() {
   )
 }
 
-const CATEGORIES = [['festival', 'Festival'], ['anniversary', 'Anniversary'], ['shivabhi-wedding', 'Shivabhi-wedding'], ['vacation', 'Vacation'], ['other', 'Other']] as const
+/** Category dropdown. If an album still has an old category that is no longer in the list, it is shown as-is instead of silently looking like "Festival". */
+function CategorySelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <select className="field" value={value} onChange={(e) => onChange(e.target.value)} aria-label="Category">
+      {!isKnownCategory(value) && <option value={value}>{categoryLabel(value)} (old)</option>}
+      {CATEGORIES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+    </select>
+  )
+}
 
 function Albums() {
   const { data: albums } = useAlbums()
   const qc = useQueryClient()
   const [title, setTitle] = useState('')
-  const [category, setCategory] = useState('family')
+  const [category, setCategory] = useState<string>(DEFAULT_CATEGORY)
   const [date, setDate] = useState('')
   const [description, setDescription] = useState('')
   const [err, setErr] = useState('')
@@ -136,9 +145,7 @@ function Albums() {
       <form onSubmit={create} className="space-y-3">
         <input className="field" placeholder="Album title" value={title} onChange={(e) => setTitle(e.target.value)} required aria-label="Album title" />
         <div className="grid gap-3 sm:grid-cols-2">
-          <select className="field" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category">
-            {CATEGORIES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-          </select>
+          <CategorySelect value={category} onChange={setCategory} />
           <input className="field" type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date" />
         </div>
         <textarea className="field" rows={2} placeholder="Description" value={description} onChange={(e) => setDescription(e.target.value)} aria-label="Description" />
@@ -191,9 +198,7 @@ function AlbumRow({ album }: { album: Album }) {
       <form onSubmit={save} className="space-y-3">
         <input className="field" value={title} onChange={(e) => setTitle(e.target.value)} required aria-label="Album title" />
         <div className="grid gap-3 sm:grid-cols-2">
-          <select className="field" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category">
-            {CATEGORIES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-          </select>
+          <CategorySelect value={category} onChange={setCategory} />
           <input className="field" type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date" />
         </div>
         <textarea className="field" rows={2} placeholder="Description" value={description} onChange={(e) => setDescription(e.target.value)} aria-label="Description" />
@@ -208,7 +213,7 @@ function AlbumRow({ album }: { album: Album }) {
   return (
     <li className="flex flex-wrap items-center justify-between gap-2 border-t py-2">
       <span>
-        {album.title} <small className="text-muted">({album.category}{album.event_date ? `, ${album.event_date}` : ''})</small>
+        {album.title} <small className="text-muted">({categoryLabel(album.category)}{album.event_date ? `, ${album.event_date}` : ''})</small>
         {msg && <small role="alert" className="block">{msg}</small>}
       </span>
       <span className="flex flex-wrap items-center gap-3 text-sm">
